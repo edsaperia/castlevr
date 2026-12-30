@@ -22,23 +22,38 @@ const FRAGMENT = `
       mix(scatter(vec3(c + vec2(0, 1), 0)), scatter(vec3(c + vec2(1, 1), 0)), f.x), f.y);
   }
 
-  /** One star at most in each small block of space, placed on the dome near the block's middle. */
-  float starlight(vec3 d) {
-    const float blocks = 55.0;
-    vec3 block = floor(d * blocks);
-    float draw = scatter(block);
-    if (draw < 0.93) return 0.0;
-    vec3 star = block + 0.5 + 0.5 * (vec3(scatter(block + 7.0), scatter(block + 17.0), scatter(block + 29.0)) - 0.5);
-    // A star whose place is off the dome would be cut by the edges of its block.
-    if (abs(length(star) - blocks) > 0.2) return 0.0;
-    float pixel = length(fwidth(d));
-    float size = max(0.0011, pixel * 0.8);
-    float bright = 0.35 + 0.65 * fract(draw * 991.0);
-    return bright * (1.0 - smoothstep(size * 0.4, size, length(d - normalize(star))));
+  /**
+   * The sky as the six sides of a box, each cut into squares with one star at most in each. A star keeps so far from the edges of
+   * its square, and is so small, that they never cut it. "pixel" is how wide a dot of the picture is, as an angle: a headset
+   * draws bigger dots towards the edges of the view, and there a star is wider and fainter, so that it stays round.
+   */
+  float starlight(vec3 d, float pixel) {
+    const float squares = 24.0;
+    vec3 a = abs(d);
+    float side = a.x > a.y && a.x > a.z ? 0.0 : a.y > a.z ? 1.0 : 2.0;
+    vec3 turned = side == 0.0 ? d.yzx : side == 1.0 ? d.zxy : d;
+    float facing = sign(turned.z);
+    vec2 at = turned.xy / abs(turned.z);
+    vec2 square = floor(at * squares);
+    vec3 seed = vec3(square, side * 2.0 + facing * 0.5 + 40.0);
+    vec2 middle = (square + 0.5) / squares;
+    // The squares look smaller towards the corners of the box, so fewer of them have a star there.
+    float slant = 1.0 + dot(middle, middle);
+    float draw = scatter(seed) * pow(slant, 1.5) / 0.147;
+    if (draw > 1.0) return 0.0;
+    vec2 star = middle + 0.6 * (vec2(scatter(seed + 7.0), scatter(seed + 17.0)) - 0.5) / squares;
+    vec3 way = normalize(vec3(star, facing));
+    way = side == 0.0 ? way.zxy : side == 1.0 ? way.yzx : way;
+    const float small = 0.0021;
+    float size = min(max(small, pixel * 1.6), 0.18 / squares / slant);
+    float bright = (0.4 + 0.75 * fract(draw * 991.0)) * min(1.0, small / size);
+    return bright * (1.0 - smoothstep(size * 0.15, size, length(d - way)));
   }
 
   void main() {
     vec3 d = normalize(way);
+    // Worked out for every dot alike: inside an "if" some graphics chips get it wrong.
+    float pixel = max(length(dFdx(d)), length(dFdy(d)));
     float up = max(d.y, 0.0);
     // Above the fog, if there is any: far things fade into its colour, and the sky behind them must match.
     float above = max(up - fogTop, 0.0);
@@ -47,7 +62,7 @@ const FRAGMENT = `
 
     float toSun = dot(d, sunWay);
     float moonDisc = smoothstep(moonCosine, moonCosine + 0.00006, dot(d, moonWay)) * moonVisibility;
-    if (stars > 0.0) colour += starlight(d) * stars * (1.0 - moonDisc) * smoothstep(0.0, 0.25, d.y);
+    if (stars > 0.0) colour += starlight(d, pixel) * stars * (1.0 - moonDisc) * smoothstep(0.0, 0.25, d.y);
 
     // A wide glow that lies along the horizon when the sun is low, and a tight one round the sun.
     float wide = pow(max(0.5 + 0.5 * toSun, 0.0), 5.0) * exp(-3.5 * abs(d.y - max(sunWay.y, 0.0)));
