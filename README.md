@@ -6,9 +6,11 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
 - **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
 - **Right stick:** turn, faster the further you push it.
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
-  A cloud gives three bolts, and you can hold twelve. Point anywhere else to let a bolt go. Each bolt that you hold is a thin arc between
-  your hands.
+  Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
+  where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off.
+
+Clouds gather low, and most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 
 Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
 
@@ -32,7 +34,7 @@ walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` 
 draws it.
 
 `src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
-(`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `storm.ts`, `arcs.ts`,
+(`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,
 `crackle.ts`, `sounds.ts`), the mechs (`foes.ts` for what they do and `hunt.ts` for how they look), and the whole of it together
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
 `tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied from [castle](https://github.com/edsaperia/castle), as it was on

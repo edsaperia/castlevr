@@ -8,7 +8,7 @@ import { createFlicker } from '../props/candles';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { buildChurch } from './church';
 import { buildMaze } from '../maze/build';
-import { canSee, isSolid, isUnderSky, strikes, walkBy, type Place } from '../maze/space';
+import { canSee, isSolid, isUnderSky, SPOTS, spotBy, stepsFrom, strikes, walkBy, type Place } from '../maze/space';
 import { setInside } from '../maze/stone';
 import { createSkyDome, skyward } from '../render/skyDome';
 import { ARM, CHANCEL, NAVE } from './plan';
@@ -16,6 +16,7 @@ import { createSky } from '../sky/sky';
 import type { MechModel } from '../mechs/models';
 import { createGlows } from './glows';
 import { createHunt, type Hunt } from './hunt';
+import { createHaunts } from './haunts';
 import { createLamps, type LampSite } from './lamps';
 import { createHoard, type Hoard } from './loot';
 import { createMenu, wantsPause } from './menu';
@@ -87,14 +88,13 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const eye = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const head = { x: 0, y: 1.6, z: 0 };
-  /** Clouds come not far from the player, over them and where they can be seen. */
-  const placeOne = () => {
-    const [way, far] = [Math.random() * 2 * Math.PI, 3 + Math.random() * 9];
-    const at = { x: head.x + far * Math.cos(way), y: head.y + 2.2 + Math.random() * 5, z: head.z + far * Math.sin(way) };
-    return !isSolid(at.x, at.y, at.z, 0.9) && canSee(head, at) ? at : undefined;
-  };
-  const isLost = (at: Place) => Math.hypot(at.x - head.x, at.z - head.z) > 22 || Math.abs(at.y - head.y) > 13;
-  const storm = createStorm({ placeOne, isLost, canSee, strikes, glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt });
+  // Clouds gather over whatever can be walked to from the start.
+  const steps = stepsFrom(spotBy(place), -1);
+  const haunts = createHaunts(Math.random, SPOTS.filter((_, k) => steps[k] >= 0), isSolid);
+  const storm = createStorm({
+    placeOne: (others) => haunts.placeOne(head, others), taken: haunts.take, isLost: (at) => haunts.isLost(at, head),
+    canSee, strikes, glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
+  });
 
   // The church's own lamps give way to the few that go about.
   church.object.updateMatrixWorld(true);
@@ -304,6 +304,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const unit = renderer.xr.isPresenting ? METRES_PER_UNIT : 1;
     hoard.draw(passed, renderer.xr.isPresenting ? { x: eye.x, y: place.y, z: eye.z } : undefined);
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
+    haunts.pass(passed);
     storm.draw(passed, isUnderSky(head) ? daylight : daylight * 0.8, unit);
     maze.draw(seconds, { horizon, light: daylight });
     glows.end();
