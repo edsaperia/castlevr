@@ -22,6 +22,8 @@ export interface Maze {
   /** Where fires burn, in metres. */
   flames: Flame[];
   glass: THREE.MeshBasicMaterial[];
+  /** The shape that throws the shadows of all of it, and of `others`. */
+  shadows(others: readonly THREE.BufferGeometry[]): THREE.BufferGeometry;
   draw(seconds: number, sky: { horizon: THREE.Color; light: number }): void;
 }
 /** A window of the church's glaziers, `width` by `height` metres, for more to be made like it. */
@@ -56,6 +58,13 @@ const pinnacle = (x: number, z: number, y: number, wide: number, high: number) =
   new THREE.OctahedronGeometry(wide * 0.24).translate(x, y + high, z),
 ];
 
+/** Only the corners of a shape, put in its place. */
+export function cornersOf(shape: THREE.BufferGeometry, at: THREE.Matrix4): THREE.BufferGeometry {
+  const own = new THREE.BufferGeometry().setAttribute('position', shape.getAttribute('position').clone());
+  if (shape.index) own.setIndex(shape.index);
+  return (shape.index ? own.toNonIndexed() : own).applyMatrix4(at);
+}
+
 export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
   const object = new THREE.Group();
   object.name = 'Maze';
@@ -78,7 +87,7 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
         geometry.index!.array.reverse();
         geometry.computeVertexNormals();
       }
-      mason.add(name, 'Carved stone', geometry.rotateX(-Math.PI / 2).scale(size, size, size), tone === 'web' ? mixed(tint, [1, 1, 1], 0.4) : tint, ribsOnly ? 1 : 0);
+      mason.add(name, 'Carved stone', geometry.rotateX(-Math.PI / 2).scale(size, size, size), tone === 'web' ? mixed(tint, [1, 1, 1], 0.4) : tint, ribsOnly ? 1 : 0, ribsOnly);
     }
   }
   const GREAT = new Set<string>();
@@ -138,7 +147,8 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
   for (const { x, z, room } of navePiers) all(room, 'Carved stone', pier(x, z, ROOM[room].floor, ROOM[room].top - 8.8), ROOM[room].tint);
 
   // ---------------------------------------------------------------- walls
-  const windows = new Map<string, THREE.Matrix4[]>();
+  /** By size, and then by room. */
+  const windows = new Map<string, Map<string, THREE.Matrix4[]>>();
   function side(border: Border, of: Room | undefined, name: string, facing: Dir) {
     const { i, j, dir, from, to, openings } = border;
     const [a, b] = STEP_OF[dir];
@@ -159,14 +169,14 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
         if (hole.kind === 'window') continue;
         const [outer, inner] = [arched(hole.width + 0.7, hole.height + 0.4), arched(hole.width, hole.height)].map((outline) => outline.map((p) => new THREE.Vector2(p.x + along(hole.along), p.y + hole.y)));
         inner[0].y = inner[1].y += 0.004;
-        mason.add(name, 'Carved stone', placed(slab(outer, 0.14, [inner]).translate(0, 0, WALL), facing, x, z), tint, sky, true);
+        mason.add(name, 'Carved stone', placed(slab(outer, 0.14, [inner]).translate(0, 0, WALL), facing, x, z), tint, sky, false);
       }
       // A course of carved stone at each level, broken where something opens.
       for (let y = Math.ceil((y0 + 0.5) / LEVEL) * LEVEL; y < y1 - 1; y += LEVEL) {
         const gaps = openings.filter((hole) => hole.y < y + 0.2 && hole.y + hole.height + 0.4 > y - 0.6).map((hole) => [along(hole.along) - hole.width / 2 - 0.35, along(hole.along) + hole.width / 2 + 0.35]).sort((p, q) => p[0] - q[0]);
         let left = -A;
         for (const [p, q] of [...gaps, [A, A]]) {
-          if (p - left > 0.3) mason.add(name, 'Carved stone', placed(box(p - left, 0.3, 0.2, (left + p) / 2, y - 0.4, WALL + 0.1), facing, x, z), tint, sky, true);
+          if (p - left > 0.3) mason.add(name, 'Carved stone', placed(box(p - left, 0.3, 0.2, (left + p) / 2, y - 0.4, WALL + 0.1), facing, x, z), tint, sky, false);
           left = q;
         }
       }
@@ -197,7 +207,8 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
       if (kind !== 'window') continue;
       const key = `${width} ${height}`;
       const at = new THREE.Matrix4().makeRotationY(a ? Math.PI / 2 : 0).setPosition(metres(i * CELL + a * A + (b ? along : 0)), metres(y), metres(j * CELL + b * A + (a ? along : 0)));
-      windows.set(key, [...(windows.get(key) ?? []), at]);
+      const rooms = windows.get(key) ?? new Map<string, THREE.Matrix4[]>();
+      windows.set(key, rooms.set(mine, [...(rooms.get(mine) ?? []), at]));
     }
   }
 
@@ -210,7 +221,7 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
     for (let k = 0; k <= count; k++) {
       const at = from.clone().lerp(to, k / count);
       const isEnd = k === 0 || k === count;
-      mason.add(name, 'Carved stone', box(isEnd ? 0.26 : 0.13, isEnd ? 1.15 : 0.9, isEnd ? 0.26 : 0.13, at.x, at.y + (isEnd ? 0.57 : 0.45), at.z), tint, sky, true);
+      mason.add(name, 'Carved stone', box(isEnd ? 0.26 : 0.13, isEnd ? 1.15 : 0.9, isEnd ? 0.26 : 0.13, at.x, at.y + (isEnd ? 0.57 : 0.45), at.z), tint, sky, false);
     }
     const lay = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), way.normalize());
     mason.add(name, 'Carved stone', box(long, 0.14, 0.24).applyQuaternion(lay).translate((from.x + to.x) / 2, (from.y + to.y) / 2 + 0.95, (from.z + to.z) / 2), tint, sky);
@@ -401,8 +412,10 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
 
   // ---------------------------------------------------------------- glass, water and the clouds below
   const glass: THREE.MeshBasicMaterial[] = [];
-  for (const [key, places] of windows) {
+  const frames: THREE.BufferGeometry[] = [];
+  for (const [key, rooms] of windows) {
     const [width, height] = key.split(' ').map(Number);
+    let piece = 0;
     glazier(width, height).traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
       const made = part.material as THREE.MeshStandardMaterial;
@@ -411,12 +424,16 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
         glass.push(material = new THREE.MeshBasicMaterial({ map: made.emissiveMap, side: THREE.DoubleSide }));
       } else material = shaded(new THREE.MeshLambertMaterial({ map: made.map, normalMap: made.normalMap, side: THREE.DoubleSide }), { value: 0.35 });
       const shape = part.geometry.clone().translate(0, 0, -metres(0.175));
-      const many = new THREE.InstancedMesh(shape, material, places.length);
-      places.forEach((at, k) => many.setMatrixAt(k, at));
-      many.castShadow = !made.emissiveMap;
-      many.receiveShadow = !made.emissiveMap;
-      many.computeBoundingSphere();
-      object.add(many);
+      piece++;
+      for (const [room, places] of rooms) {
+        const many = new THREE.InstancedMesh(shape, material, places.length);
+        places.forEach((at, k) => many.setMatrixAt(k, at));
+        many.name = `${room}|window ${key} ${piece}`;
+        many.receiveShadow = !made.emissiveMap;
+        many.computeBoundingSphere();
+        object.add(many);
+        if (!made.emissiveMap) for (const at of places) frames.push(cornersOf(shape, at));
+      }
     });
   }
 
@@ -443,7 +460,9 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
   });
   for (const shape of waters) {
     for (const attribute of Object.keys(shape.attributes)) if (attribute !== 'position' && attribute !== 'normal') shape.deleteAttribute(attribute);
-    object.add(new THREE.Mesh(shape.scale(metres(1), metres(1), metres(1)), still));
+    const water = new THREE.Mesh(shape.scale(metres(1), metres(1), metres(1)), still);
+    water.name = `water ${waters.indexOf(shape)}`;
+    object.add(water);
   }
   // Clouds, for the world to stand on.
   const sea = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2).translate(0, metres(-15), 0), new THREE.ShaderMaterial({
@@ -462,10 +481,14 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
         #include <colorspace_fragment>
       }`,
   }));
+  sea.name = 'clouds below';
+  // After all that stands before it.
+  sea.renderOrder = 0.5;
   object.add(sea);
 
   return {
     object, flames, glass,
+    shadows: (others) => mason.shadows([...frames, ...others]),
     draw(seconds, sky) {
       time.value = seconds;
       horizon.value.copy(sky.horizon);

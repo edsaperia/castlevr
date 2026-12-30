@@ -39,3 +39,7 @@ draws it.
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
 `tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied from [castle](https://github.com/edsaperia/castle), as it was on
 30 December 2026: its stone, windows, vaults, candles, sky and sounds. A change there does not come here by itself.
+
+## After changing the map
+
+Run `tools/sight/run.sh` (about two minutes). It works out which parts can be seen from where, so that the headset draws only those. A test fails if the map has changed since.

@@ -6,6 +6,7 @@ import type { MaterialLibrary, MaterialName } from '../materials/library';
 import { projectUVs } from '../props/parts';
 import { metres } from '../scale';
 import type { Rgb } from './plan';
+import { weld } from './weld';
 
 /** What is left indoors of the light from all round. */
 const inside = { value: 0.1 };
@@ -38,16 +39,22 @@ export function shaded<T extends THREE.Material>(material: T, sky?: { value: num
 }
 
 const INDOORS = 0.08;
+/** A big room is drawn in blocks this wide, in metres, so that what is behind the player or a wall can be left out. */
+const BLOCK = 24;
 
 /** Collects stone, given in metres, by the room it is in and what it is made of, and joins each such lot into one mesh. */
 export class Mason {
   private readonly lots = new Map<string, THREE.BufferGeometry[]>();
+  /** All that throws a shadow, by its corners alone. */
+  private readonly casters: THREE.BufferGeometry[] = [];
 
   constructor(private readonly library: MaterialLibrary) {}
 
-  add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: number | ((y: number) => number) = 0, isFine = false): void {
+  add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: number | ((y: number) => number) = 0, castsShadow = true): void {
     const laid = projectUVs(geometry.scale(metres(1), metres(1), metres(1)), this.library.span(name));
     for (const attribute of Object.keys(laid.attributes)) if (!['position', 'normal', 'uv'].includes(attribute)) laid.deleteAttribute(attribute);
+    // Small carving is not worth a shadow.
+    if (castsShadow) this.casters.push(new THREE.BufferGeometry().setAttribute('position', laid.attributes.position));
     const { count } = laid.attributes.position;
     // What is indoors still gets a little of it, through the gates.
     const shade = new Uint8Array(count * 4);
@@ -56,10 +63,18 @@ export class Mason {
       shade.set([...tint, Math.max(INDOORS, share)].map((v) => Math.round(v * 255)), k * 4);
     }
     laid.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true));
-    const key = `${room}|${name}${isFine ? '|fine' : ''}`;
+    laid.computeBoundingBox();
+    const { min, max } = laid.boundingBox!;
+    const block = [min.x + max.x, min.z + max.z].map((v) => Math.floor(v / 2 / metres(BLOCK) + 0.25)).join(' ');
+    const key = `${room}|${name}|${block}`;
     const lot = this.lots.get(key);
     if (lot) lot.push(laid);
     else this.lots.set(key, [laid]);
+  }
+
+  /** One simple shape that throws the shadows of everything, `others` too. */
+  shadows(others: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+    return weld(mergeGeometries([...this.casters, ...others]));
   }
 
   build(): THREE.Mesh[] {
@@ -70,13 +85,10 @@ export class Mason {
         const { map, normalMap } = this.library.get(name);
         materials.set(name, shaded(new THREE.MeshLambertMaterial({ map, normalMap })));
       }
-      const mesh = new THREE.Mesh(mergeGeometries(lot), materials.get(name));
+      const mesh = new THREE.Mesh(weld(mergeGeometries(lot)), materials.get(name));
       mesh.name = key;
-      // Small carving is not worth a shadow.
-      mesh.castShadow = !key.endsWith('|fine');
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
-      for (const geometry of lot) geometry.dispose();
       return mesh;
     });
   }

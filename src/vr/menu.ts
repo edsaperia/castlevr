@@ -24,8 +24,8 @@ export const buttonAt = (x: number, y: number): number => (Math.abs(x) > BUTTON_
 
 export interface MenuChoice { says(): string; choose(): void }
 
-/** `choices` are its buttons, from the top. */
-export function createMenu(choices: readonly MenuChoice[]) {
+/** `choices` are its buttons, from the top, and `note` a line under them. */
+export function createMenu(choices: readonly MenuChoice[], note: () => string) {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [PIXELS, Math.round((PIXELS * HIGH) / WIDE)];
   const picture = new THREE.CanvasTexture(canvas);
@@ -41,7 +41,7 @@ export function createMenu(choices: readonly MenuChoice[]) {
 
   function paint() {
     const lit = new Set(pointers.map(({ on }) => on));
-    const now = JSON.stringify([choices.map((choice) => choice.says()), [...lit]]);
+    const now = JSON.stringify([choices.map((choice) => choice.says()), [...lit], note()]);
     if (now === drawn) return;
     drawn = now;
     const pen = canvas.getContext('2d')!;
@@ -69,6 +69,9 @@ export function createMenu(choices: readonly MenuChoice[]) {
       pen.font = '38px Georgia, serif';
       pen.fillText(choice.says(), width / 2, middle + 2);
     });
+    pen.fillStyle = '#9aa6bd';
+    pen.font = '24px Georgia, serif';
+    pen.fillText(note(), width / 2, height - 32);
     picture.needsUpdate = true;
   }
 

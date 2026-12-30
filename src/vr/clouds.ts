@@ -17,7 +17,7 @@ export interface Cloud {
 export const CLOUDS = 24;
 export const CLOUD_RADIUS = 1;
 /** Seconds that it takes to draw the lightning out of a cloud. */
-export const DRAINS = 1.3;
+export const DRAINS = 0.6;
 /** Seconds: from one cloud to the next, how long one stays, how long it takes to come or fade, and to puff away. */
 const NEXT = [0.2, 0.6] as const;
 const STAYS = [60, 120] as const;
@@ -35,8 +35,11 @@ export function createClouds(rng: Rng, placeOne: (others: readonly Spot[]) => Sp
   function come() {
     const free = clouds.find(({ state }) => state === 'gone');
     const at = free && placeOne(clouds.filter(({ state }) => state !== 'gone').map((other) => other.at));
-    // Where there is none it looks for another at the next picture.
-    if (!at) return;
+    // Where there is none it looks again soon.
+    if (!at) {
+      next = NEXT[0];
+      return;
+    }
     Object.assign(free, { at, there: 0, drained: 0, puffed: 0, state: 'here', left: between(STAYS) });
     next = between(NEXT);
   }

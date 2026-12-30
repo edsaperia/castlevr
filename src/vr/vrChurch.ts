@@ -7,9 +7,14 @@ import type { MaterialLibrary } from '../materials/library';
 import { createFlicker } from '../props/candles';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { buildChurch } from './church';
-import { buildMaze } from '../maze/build';
+import { buildMaze, cornersOf } from '../maze/build';
+import { bakeSight } from '../maze/bakeSight';
+import { CELL, ROOM, roomAt } from '../maze/plan';
+import { createSight, type Sight } from '../maze/sight';
+import sightData from '../maze/sight.json';
 import { canSee, isSolid, isUnderSky, SPOTS, spotBy, stepsFrom, strikes, walkBy, type Place } from '../maze/space';
 import { setInside } from '../maze/stone';
+import { lightThriftily } from '../render/thriftyLights';
 import { createSkyDome, skyward } from '../render/skyDome';
 import { ARM, CHANCEL, NAVE } from './plan';
 import { createSky } from '../sky/sky';
@@ -35,6 +40,11 @@ export interface VrChurch {
   hunt: Hunt;
   hoard: Hoard;
   menu: ReturnType<typeof createMenu>;
+  /** All that stands still. */
+  scenery: THREE.Mesh[];
+  /** For `tools/sight`. */
+  bakeSight(part: number, parts: number): Sight;
+  look(from: Place): void;
   /** Where the player stands, in metres. */
   place: Place;
   /** Puts them somewhere else. */
@@ -60,16 +70,43 @@ const LEANS = 0.3;
 export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[]): VrChurch {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  lightThriftily();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.xr.enabled = true;
   renderer.xr.setFoveation(1);
+  // What is near goes first, whatever it is made of, so that what it hides is never worked out. Three.js would go by material.
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
 
   const scene = new THREE.Scene();
   const church = buildChurch(library);
   const lights = createWindowLights(church.windows, { stoneOf: church.stoneOf, reach: metres(40), haze: 0.07 });
   const ambient = new THREE.HemisphereLight();
   const maze = buildMaze(library, church.glazier);
+  // One shape without any finery throws the shadows of everything, in one draw, and is seen by nobody.
+  church.object.updateMatrixWorld(true);
+  const casters: THREE.BufferGeometry[] = [];
+  const stones: THREE.Mesh[] = [];
+  church.object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.name = `church ${stones.length}`;
+    stones.push(part);
+    if (part.castShadow) casters.push(cornersOf(part.geometry, part.matrixWorld));
+    part.castShadow = false;
+  });
+  const caster = new THREE.Mesh(maze.shadows(casters), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  caster.castShadow = true;
+  caster.frustumCulled = false;
+  // It shrinks to nothing for the eyes, right after the shadows are thrown.
+  caster.visible = false;
+  const throwShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
+  renderer.shadowMap.render = (...all) => {
+    caster.visible = true;
+    throwShadows(...all);
+    caster.visible = false;
+  };
+  const scenery = [...stones, ...maze.object.children as THREE.Mesh[]];
+  const sight = createSight(scenery, sightData);
   const dome = createSkyDome();
   // The sun or the moon, for everything that is not in the church: there it comes through the windows' own lights.
   const sun = new THREE.DirectionalLight();
@@ -77,6 +114,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   sun.castShadow = true;
   sun.shadow.mapSize.set(3072, 3072);
   Object.assign(sun.shadow.camera, { left: -metres(96), right: metres(96), top: metres(96), bottom: -metres(96), near: 1, far: metres(300) });
+  // It is thrown anew less often than the church's own pools of light.
+  sun.shadow.autoUpdate = false;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.06;
   const place = { x: 0, y: 0, z: -9 };
@@ -111,7 +150,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     else sites.push({ at: at.clone().setY(at.y + metres(0.2)), strength: 0.9 + size * 4, reach: metres(17) });
   }
   const lamps = createLamps(sites, fires, glows);
-  scene.add(church.object, lights.object, ambient, sun, sun.target, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh);
+  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh);
   const flicker = createFlicker(church.object);
 
   const rig = new THREE.Group();
@@ -156,7 +195,15 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const MOODS = ['friendly', 'hostile', 'off'] as const;
   let mood: typeof MOODS[number] = 'friendly';
   hunt.befriend(true);
+  /** How smoothly it went before the pause, and where, to be told to whoever can mend it. */
+  let paused = '';
+  const took: number[] = [];
   function pause(isPaused: boolean) {
+    if (isPaused && took.length) {
+      const rate = took.length / took.reduce((sum, one) => sum + one, 0);
+      const [i, j] = [place.x, place.z].map((v) => Math.round(v / CELL));
+      paused = `${Math.round(rate)} frames a second here (${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j})`;
+    }
     if (isPaused) menu.open(camera);
     else menu.close();
     storm.hold(isPaused);
@@ -172,7 +219,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
         if (mood === 'off') hunt.foes.clear();
       },
     },
-  ]);
+  ], () => paused);
   scene.add(menu.object);
   let wantedPause = false;
 
@@ -197,6 +244,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const horizon = new THREE.Color();
   const WARM = new THREE.Color(1, 0.85, 0.6);
   let glassShown = -Infinity;
+  let sunShown = -Infinity;
   const hasLamp = (object: THREE.Object3D) => { let found = false; object.traverse((part) => { found ||= part instanceof THREE.Light; }); return found; };
   /** From elsewhere nobody sees them, and there are many. */
   const hideChurchLights = () => { for (const group of lights.object.children) for (const part of group.children) if (!hasLamp(part)) part.visible = false; };
@@ -224,6 +272,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     for (const material of maze.glass) material.color.setHex(sky.ambient.sky).lerp(WARM, 0.4).multiplyScalar(shine);
     daylight = Math.min(sky.ambient.strength / 2.3, 1);
     renderer.shadowMap.needsUpdate = true;
+    if (Math.abs(seconds - sunShown) > SKY_AWAY) {
+      sun.shadow.needsUpdate = true;
+      sunShown = seconds;
+    }
   }
   showSky(0, true);
   // Every new sky makes new pools, and Three.js forgets a shader as soon as nothing uses it. This one, too small to see, goes on
@@ -265,8 +317,16 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   let seconds = 0;
   let skyShown = 0;
   let wasBy = true;
+  // All of it is sent to the graphics chip now, for it would halt the player when a room is first looked into.
+  for (const part of scenery) part.frustumCulled = false;
+  renderer.render(scene, camera);
+  for (const part of scenery) part.frustumCulled = true;
+
   renderer.setAnimationLoop((now: number) => {
     const frame = Math.min(Math.max(now / 1000 - before, 0), 0.1);
+    if (!menu.isOpen() && now / 1000 > before) took.push(now / 1000 - before);
+    // Of the last few seconds.
+    if (took.length > 200) took.shift();
     before = now / 1000;
     if (renderer.xr.isPresenting) {
       const isWanted = wantsPause(Object.values(sticks));
@@ -292,6 +352,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     // The dust is sized by how far off it is: in metres in VR, as the lamps are.
     const layer = renderer.xr.isPresenting ? renderer.xr.getBaseLayer() as XRWebGLLayer | null : null;
     camera.userData.pixelsHigh = layer ? layer.framebufferHeight * METRES_PER_UNIT : canvas.height;
+    sight.look(place);
     scene.updateMatrixWorld();
     glows.begin();
     sounds.listen(camera);
@@ -314,7 +375,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     renderer.render(scene, camera);
   });
 
-  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, goTo(to) {
+  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo(to) {
     Object.assign(place, to);
     camera.getWorldPosition(eye);
     rig.position.x += metres(to.x) - eye.x;

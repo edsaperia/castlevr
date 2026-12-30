@@ -35,7 +35,7 @@ function cloudGeometry(): THREE.BufferGeometry {
     const size = r * (0.36 + 0.26 * rng());
     const round = (i / 11) * Math.PI * 2;
     const out = i < 3 ? 0.2 : 0.75;
-    return new THREE.IcosahedronGeometry(size, 3).translate(Math.cos(round) * r * out, (rng() - 0.35) * r * 0.5, Math.sin(round) * r * out * 0.75);
+    return new THREE.IcosahedronGeometry(size, 2).translate(Math.cos(round) * r * out, (rng() - 0.35) * r * 0.5, Math.sin(round) * r * out * 0.75);
   }));
 }
 
@@ -208,7 +208,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     const { cloud, hand } = poured;
     const isLast = !poured.isOver && cloud.drained > 0.9;
     poured.isOver ||= isLast;
-    const bright = Math.min(1, cloud.drained * 8, (1 - cloud.drained) * 8);
+    const bright = Math.min(1, cloud.drained * 4, (1 - cloud.drained) * 4);
     tipOf(hand, palm);
     // The cloud goes along with a player who walks on, so that the lightning never has to stretch.
     cloud.at.x += (palm.x - poured.held.x) * METRES_PER_UNIT;

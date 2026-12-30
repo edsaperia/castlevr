@@ -56,7 +56,21 @@ function bandGeometry(count: number) {
     dim(line: number) {
       for (let k = line * each; k < (line + 1) * each; k++) look.setZ(k, 0);
     },
-    changed() { for (const one of [position, before, after, look]) one.needsUpdate = true; },
+    /** Sends the lines that changed to the graphics chip, and no more. */
+    changed(lines: readonly boolean[]) {
+      for (const one of [position, before, after, look]) {
+        one.clearUpdateRanges();
+        const size = each * one.itemSize;
+        for (let line = 0; line < lines.length; line++) {
+          if (!lines[line]) continue;
+          let last = line;
+          while (lines[last + 1]) last++;
+          one.addUpdateRange(line * size, (last + 1 - line) * size);
+          line = last;
+        }
+        one.needsUpdate = true;
+      }
+    },
   };
 }
 
@@ -101,12 +115,18 @@ function createGhosts() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   let next = 0;
+  /** Those that were left since the last picture. */
+  const left = Array.from({ length: GHOSTS }, () => false);
   return {
     mesh,
     pass(seconds: number) { material.uniforms.now.value += seconds; },
+    finish() {
+      if (left.includes(true)) band.changed(left);
+      left.fill(false);
+    },
     leave(corners: readonly THREE.Vector3[], { start, end }: Look, bright: number) {
       band.write(next, corners, (part) => metres(GHOST_WIDTH) * Math.max(0.35, THREE.MathUtils.lerp(start, end, part)), bright, material.uniforms.now.value);
-      band.changed();
+      left[next] = true;
       next = (next + 1) % GHOSTS;
     },
   };
@@ -172,9 +192,10 @@ export function createArcs(most: number, calm = most) {
       ghosts.pass(seconds);
       [wasShown, isShown] = [isShown, wasShown];
       isShown.fill(false);
-      return jags.map((jag) => {
+      return jags.map((jag, a) => {
         jag.age += seconds;
         if (jag.next) {
+          if (!wasShown[a]) return false;
           if (jag.age > CALMLY) {
             jag.age = Math.random() * CALMLY * 0.4;
             reshape(jag.next);
@@ -200,7 +221,9 @@ export function createArcs(most: number, calm = most) {
     },
     finish() {
       wasShown.forEach((was, a) => { if (was && !isShown[a]) band.dim(a); });
-      band.changed();
+      const lines = isShown.map((is, a) => is || wasShown[a]);
+      if (lines.includes(true)) band.changed(lines);
+      ghosts.finish();
     },
   };
 }

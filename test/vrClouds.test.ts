@@ -29,7 +29,7 @@ describe('the clouds in the church', () => {
     expect(clouds.pointedAt(from, { x: 0, y: -1, z: 0 })).toBeUndefined();
     expect(clouds.pointedAt(from, { x: 1, y: 0, z: 0 })).toBeUndefined();
   });
-  it('are drained over a few seconds, once, and then puff away', () => {
+  it('are drained in a moment, once, and then puff away', () => {
     const clouds = anywhere(1);
     passing(clouds, 4);
     const cloud = clouds.clouds.find(isThere)!;
