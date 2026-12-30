@@ -19,16 +19,12 @@ export function stepOf(stick: { x: number; y: number }, yaw: number, seconds: nu
   return { x: aside * Math.cos(yaw) + back * Math.sin(yaw), z: back * Math.cos(yaw) - aside * Math.sin(yaw) };
 }
 
-/** A stick is pushed once it is this far over, and let go once it is back within half of that. */
-const PUSHED = 0.6;
+/** Radians a second with the stick right over. */
+const TURNS = 2;
 
-/** Reads the right stick: one turn for each push to a side, for a turn that glides makes many people sick. */
-export function createTurner(): (x: number) => -1 | 0 | 1 {
-  let isTurned = false;
-  return (x) => {
-    if (Math.abs(x) < PUSHED / 2) isTurned = false;
-    if (Math.abs(x) < PUSHED || isTurned) return 0;
-    isTurned = true;
-    return x > 0 ? 1 : -1;
-  };
+/** How far the right stick turns the player, to their left if more than 0: gently at first, for a careful aim. */
+export function turnOf(x: number, seconds: number): number {
+  const push = Math.min(Math.abs(x), 1);
+  if (push < AT_REST) return 0;
+  return -Math.sign(x) * ((push - AT_REST) / (1 - AT_REST)) ** 1.5 * TURNS * seconds;
 }

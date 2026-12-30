@@ -9,7 +9,11 @@ import { METRES_PER_UNIT, metres } from '../scale';
 import { buildChurch } from './church';
 import { isInside, walkBy } from './plan';
 import { createSky } from '../sky/sky';
-import { createTurner, hourAfter, stepOf } from './steps';
+import type { MechModel } from '../mechs/models';
+import { createGlows } from './glows';
+import { createHunt, type Hunt } from './hunt';
+import { createSounds } from './sounds';
+import { hourAfter, stepOf, turnOf } from './steps';
 import { createStorm, type Storm } from './storm';
 
 export interface VrChurch {
@@ -20,6 +24,7 @@ export interface VrChurch {
   hour(): number;
   renderer: THREE.WebGLRenderer;
   storm: Storm;
+  hunt: Hunt;
 }
 
 /** The share of the light outside that finds its way in without a direction: little, so that the corners are dark and the sun tells. */
@@ -28,11 +33,10 @@ const DAYLIGHT_INSIDE = 0.05;
 const OFF_THE_STONE = 0.05;
 /** The sun in here is yellower than outside, and stronger. */
 const SUN = { colour: 0xffe066, strength: 1.6 };
-const TURN = Math.PI / 6;
 /** The sky is made anew at most this often, in seconds, as the sun moves: its pools and shadows are too. */
 const SKY_EVERY = 1 / 20;
 
-export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary): VrChurch {
+export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[]): VrChurch {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -45,13 +49,18 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const lights = createWindowLights(church.windows, { stoneOf: church.stoneOf, reach: metres(40), haze: 0.07 });
   const ambient = new THREE.HemisphereLight();
   const place = { x: 0, y: 0, z: -9 };
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
+  const glows = createGlows(120);
+  const sounds = createSounds();
+  const hunt = createHunt(mechs, glows, sounds, camera);
   /** Clouds come not far from the player, up under the vault. */
-  const storm = createStorm(() => {
+  const placeOne = () => {
     const [way, far] = [Math.random() * 2 * Math.PI, 4 + Math.random() * 10];
     const [x, z] = [place.x + far * Math.cos(way), place.z + far * Math.sin(way)];
     return isInside(x, z, 1.8) ? { x, y: 8.5 + Math.random() * 3, z } : undefined;
-  }, church.solid);
-  scene.add(church.object, lights.object, ambient, storm.object);
+  };
+  const storm = createStorm({ placeOne, solid: church.solid, glows, sounds, strike: hunt.strike });
+  scene.add(church.object, lights.object, ambient, storm.object, hunt.object, glows.mesh);
 
   // A headset measures in metres and the castle in grid units, so the player is made that much smaller. In VR, Three.js then works
   // out how far off a lamp is in metres too, and each has to reach further to look the same. On a flat screen it leaves a camera's
@@ -71,7 +80,6 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   rig.scale.setScalar(metres(1));
   rig.position.set(metres(place.x), 0, metres(place.z));
   rig.rotation.y = Math.PI;
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
   camera.position.y = 1.6;
   rig.add(camera);
   scene.add(rig);
@@ -114,7 +122,6 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     storm.arm(controller);
     rig.add(controller);
   }
-  const turner = createTurner();
   // A thumbstick is the third and fourth of the standard axes; the first two are a touchpad's.
   const stickOf = (hand: XRHandedness) => ({ x: sticks[hand]?.axes[2] ?? 0, y: sticks[hand]?.axes[3] ?? 0 });
 
@@ -156,7 +163,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   new ResizeObserver(resize).observe(canvas);
   renderer.xr.addEventListener('sessionstart', () => {
     scaleLamps(METRES_PER_UNIT);
-    storm.wake();
+    sounds.wake();
   });
   renderer.xr.addEventListener('sessionend', () => {
     scaleLamps(1 / METRES_PER_UNIT);
@@ -174,8 +181,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     before = seconds;
     if (renderer.xr.isPresenting) {
       walk(stickOf('left'), passed);
-      const side = turner(stickOf('right').x);
-      if (side) turn(-side * TURN);
+      const side = turnOf(stickOf('right').x, passed);
+      if (side) turn(side);
     }
     hour = hourAfter(hour, passed);
     if (seconds - skyShown > SKY_EVERY) {
@@ -186,11 +193,19 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const layer = renderer.xr.isPresenting ? renderer.xr.getBaseLayer() as XRWebGLLayer | null : null;
     camera.userData.pixelsHigh = layer ? layer.framebufferHeight * METRES_PER_UNIT : canvas.height;
     scene.updateMatrixWorld();
+    glows.begin();
+    sounds.listen(camera);
+    camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
+    camera.getWorldDirection(ahead);
+    // The mechs come only once the player is in here.
+    const player = { eye: { x: eye.x, y: eye.y, z: eye.z }, floor: place.y, look: { x: ahead.x, y: ahead.y, z: ahead.z } };
+    hunt.draw(passed, renderer.xr.isPresenting ? player : undefined, storm.shake);
     storm.draw(passed, daylight, renderer.xr.isPresenting ? METRES_PER_UNIT : 1);
+    glows.end();
     flicker(seconds);
     lights.draw(seconds, camera);
     renderer.render(scene, camera);
   });
 
-  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm };
+  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt };
 }

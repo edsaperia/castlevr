@@ -17,12 +17,14 @@ export interface Cloud {
 export const CLOUDS = 5;
 export const CLOUD_RADIUS = 1;
 /** Seconds that it takes to draw the lightning out of a cloud. */
-export const DRAINS = 3;
+export const DRAINS = 1.3;
 /** Seconds: from one cloud to the next, how long one stays, how long it takes to come or fade, and to puff away. */
 const NEXT = [2, 6] as const;
 const STAYS = [25, 45] as const;
 const COMES = 2.5;
 const PUFFS = 0.9;
+/** How far round from a cloud a hand can point, and still mean it. */
+const POINTED_WITHIN = Math.PI / 9;
 /** They keep this far apart. */
 const APART = 4;
 
@@ -62,15 +64,14 @@ export function createClouds(rng: Rng, placeOne: () => Spot | undefined) {
       if (next <= 0) come();
       for (const cloud of clouds) passOn(cloud, seconds);
     },
-    /** The cloud nearest to where a hand points, if it points at one: a little beside it will do. */
+    /** The cloud nearest to where a hand points, if it points at one more or less: some way beside it will do. */
     pointedAt(from: Spot, way: Spot): Cloud | undefined {
-      let [best, least] = [undefined as Cloud | undefined, Infinity];
+      let [best, least] = [undefined as Cloud | undefined, POINTED_WITHIN];
       for (const cloud of clouds) {
         if (cloud.state !== 'here' && cloud.state !== 'leaving') continue;
         const [x, y, z] = [cloud.at.x - from.x, cloud.at.y - from.y, cloud.at.z - from.z];
-        const along = x * way.x + y * way.y + z * way.z;
-        const beside = Math.hypot(x - way.x * along, y - way.y * along, z - way.z * along);
-        if (along > 0 && beside < CLOUD_RADIUS * 1.5 && beside < least) [best, least] = [cloud, beside];
+        const beside = Math.acos(Math.min(1, (x * way.x + y * way.y + z * way.z) / Math.hypot(x, y, z)));
+        if (beside < least) [best, least] = [cloud, beside];
       }
       return best;
     },

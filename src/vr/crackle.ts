@@ -44,3 +44,35 @@ export function crack(seed = 2): Float32Array {
   sparks(out, rng, 0.02, 0.6, 110, 0.8);
   return pressed(out, 0.3);
 }
+
+/** A mech going up: a low boom with bits of metal after it. */
+export function blast(seed = 3): Float32Array {
+  const out = blank(1.8, CRACKLE_RATE);
+  const rng = createRng(seed);
+  burst(out, CRACKLE_RATE, rng, { size: 4, dies: 0.05, rises: 0.0005, filter: (x) => x });
+  burst(out, CRACKLE_RATE, rng, { size: 16, dies: 0.4, rises: 0.004, filter: bandPass(CRACKLE_RATE, 70, 0.6) });
+  burst(out, CRACKLE_RATE, rng, { at: 0.05, size: 6, dies: 0.3, rises: 0.01, filter: bandPass(CRACKLE_RATE, 240, 0.6) });
+  for (let k = 0; k < 14; k++) burst(out, CRACKLE_RATE, rng, { at: 0.2 + rng() * 1.1, size: 1.5 * rng(), dies: 0.03, rises: 0.0005, filter: bandPass(CRACKLE_RATE, 900 + 2600 * rng(), 9) });
+  return pressed(out, 0.4);
+}
+
+/** A mech's gun: a note that falls. */
+export function shotAway(): Float32Array {
+  const out = blank(0.4, CRACKLE_RATE);
+  let turn = 0;
+  for (let k = 0; k < out.length; k++) {
+    const at = k / CRACKLE_RATE;
+    turn += (160 + 900 * Math.exp(-at / 0.07)) / CRACKLE_RATE;
+    out[k] = (Math.sin(turn * 2 * Math.PI) + 0.4 * Math.sin(turn * 4 * Math.PI)) * Math.exp(-at / 0.11);
+  }
+  return pressed(out, 0.1);
+}
+
+/** A mech's foot on the flagstones. */
+export function tread(seed = 4): Float32Array {
+  const out = blank(0.5, CRACKLE_RATE);
+  const rng = createRng(seed);
+  burst(out, CRACKLE_RATE, rng, { size: 10, dies: 0.09, rises: 0.003, filter: bandPass(CRACKLE_RATE, 65, 0.8) });
+  burst(out, CRACKLE_RATE, rng, { size: 1.2, dies: 0.02, rises: 0.001, filter: bandPass(CRACKLE_RATE, 1500, 2) });
+  return pressed(out, 0.15);
+}

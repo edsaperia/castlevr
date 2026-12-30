@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTurner, hourAfter, stepOf } from '../src/vr/steps';
+import { hourAfter, stepOf, turnOf } from '../src/vr/steps';
 
 describe('the sun', () => {
   it('goes round in three minutes', () => {
@@ -28,8 +28,10 @@ describe('walking', () => {
 });
 
 describe('turning', () => {
-  it('turns once for each push', () => {
-    const turner = createTurner();
-    expect([1, 1, 0, -1].map(turner)).toEqual([1, 0, 0, -1]);
+  it('goes on for as long as the stick is over, faster the further it is, and to the right for the right', () => {
+    expect(turnOf(1, 0.5)).toBeCloseTo(-1);
+    expect(turnOf(-1, 0.5)).toBeCloseTo(1);
+    expect(Math.abs(turnOf(0.5, 1))).toBeLessThan(1);
+    expect(turnOf(0.1, 1)).toBe(0);
   });
 });

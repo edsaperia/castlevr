@@ -81,3 +81,23 @@ export function walkBy(from: Place, step: { x: number; z: number }): Place {
   }
   return from;
 }
+
+const isUnderGallery = (x: number, z: number) => z < GALLERY.end || (Math.abs(x) > GALLERY.inner && z < GALLERY.stairTop);
+
+/** Whether a small thing in the air here would be in a wall, the floor, the gallery or a stair. */
+export function isSolid(x: number, y: number, z: number): boolean {
+  if (!isInside(x, z) || y < 0 || y > HEIGHT - 1) return true;
+  if (isUnderGallery(x, z) && y > GALLERY.height - GALLERY.thick && y < GALLERY.height) return true;
+  if (Math.abs(x) > GALLERY.inner && z >= GALLERY.stairTop && z < GALLERY.stairFoot && y < stairHeight(z)) return true;
+  return y < GALLERY.height && solids.slice(0, 12).some((pier) => Math.abs(x - pier.x) < pier.wide / 2 && Math.abs(z - pier.z) < pier.long / 2);
+}
+
+/** Whether nothing is between two places. */
+export function canSee(from: Place, to: Place): boolean {
+  const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / 0.25);
+  for (let k = 1; k < steps; k++) {
+    const part = k / steps;
+    if (isSolid(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, from.z + (to.z - from.z) * part)) return false;
+  }
+  return true;
+}
