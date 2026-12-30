@@ -646,25 +646,39 @@ function spans(b: Builder, width: number) {
   }
 }
 
-/** A gate from side to side, with as many arches as there is room for: the border of a faction's land. */
+/** A gatehouse from side to side, to be seen from far off, with as many arches as there is room for: the border of a faction's land. */
 function gate(b: Builder, width: number) {
-  const [z, high, thick] = [-2, 13, 2];
-  const many = Math.max(2, Math.round(width / 11));
+  const [z, high, thick] = [-2, 24, 3];
+  const many = Math.max(2, Math.round(width / 12));
   const each = width / many;
-  b.wall(0, z, true, width, 0, high, thick, Array.from({ length: many }, (_, k) => ({ along: (k + 0.5) * each - width / 2, width: Math.min(6, each - 3), height: 8 })));
-  for (const x of spread(-width / 2 + 0.8, width / 2 - 0.8, 1.9)) for (const side of [-1, 1]) b.shape('Ashlar wall', box(1.05, 0.95, 0.45, x, high + 0.47, z + side * 0.78));
+  b.wall(0, z, true, width, 0, high, thick, Array.from({ length: many }, (_, k) => ({ along: (k + 0.5) * each - width / 2, width: Math.min(7.5, each - 4), height: 11.5 })));
+  const teeth = (x0: number, x1: number, y: number) => { for (const x of spread(x0, x1, 2.6)) for (const side of [-1, 1]) b.shape('Ashlar wall', box(1.4, 1.5, 0.6, x, y + 0.75, z + side * (thick / 2 + 0.1))); };
+  for (const y of [13.2, high - 0.4]) b.shape('Carved stone', box(width, 0.7, thick + 0.8, 0, y, z), { shadow: false });
+  teeth(-width / 2 + 1, width / 2 - 1, high);
+  const tower = (x: number, at: number, size: number, foot: number, top: number, roof: number) => {
+    b.shape('Rubble wall', new THREE.CylinderGeometry(size, size * 1.06, top - foot, 14).translate(x, (foot + top) / 2, at));
+    b.shape('Carved stone', new THREE.CylinderGeometry(size * 1.18, size, 1.6, 14).translate(x, top - 0.8, at), { shadow: false });
+    b.shape('Roof slates', new THREE.ConeGeometry(size * 1.32, roof, 14).translate(x, top + roof / 2, at), { tint: [1, 1, 1] });
+    b.shape('Gilding', new THREE.OctahedronGeometry(0.4).scale(1, 2.6, 1).translate(x, top + roof + 0.8, at), { tint: [1, 1, 1] });
+    // Slits, dark as the inside.
+    for (let y = Math.max(foot, 0) + 6; y < top - 4; y += 6) for (const side of [-1, 1]) b.shape('Ashlar wall', box(0.4, 1.9, 0.3, x, y, at + side * size), { tint: [0.03, 0.03, 0.04], isFine: true, shadow: false });
+    b.solid(x, at, size * 1.8, size * 1.8, foot, top);
+  };
   for (let k = 0; k <= many; k++) {
     const x = k * each - width / 2;
-    const isEnd = k === 0 || k === many;
-    const at = isEnd ? x - Math.sign(x) * 1.2 : x;
-    const top = isEnd ? high + 7 : high + 1.5;
-    const size = isEnd ? 2 : 0.8;
-    b.shape('Rubble wall', new THREE.CylinderGeometry(size, size, top, 10).translate(at, top / 2, z));
-    b.solid(at, z, size * 1.8, size * 1.8, 0, top);
-    b.shape('Roof slates', new THREE.ConeGeometry(size * 1.35, size * 3, 10).translate(at, top + size * 1.5, z), { tint: [1, 1, 1] });
-    if (isEnd) continue;
-    for (const side of [-1, 1]) b.shape('Tapestry', box(1.4, 5, 0.06, at, 7.6, z + side * (thick / 2 + 0.12)), { tint: [1, 1, 1], shadow: false });
-    b.flames.push({ x: at, y: 3.6, z: z + 1.35, size: 0.3 }, { x: at, y: 3.6, z: z - 1.35, size: 0.3 });
+    if (k === 0 || k === many) {
+      // The great ones stand out over the side, on a foot that runs down to the piers.
+      const out = x + Math.sign(x) * 1.6;
+      tower(out, z, 4.6, -6, high + 16, 13);
+      b.shape('Rubble wall', new THREE.ConeGeometry(4.6 * 1.06, 14, 14).rotateX(Math.PI).translate(out, -13, z), { shadow: false });
+      continue;
+    }
+    // Half a tower on each face, between the arches.
+    tower(x, z, 1.9, 0, high + (many % 2 === 0 && k === many / 2 ? 12 : 6), 7);
+    for (const side of [-1, 1]) {
+      b.shape('Tapestry', box(2, 7.5, 0.08, x, 16, z + side * 2.05), { tint: [1, 1, 1], shadow: false });
+      b.flames.push({ x, y: 4.4, z: z + side * 2.3, size: 0.42 });
+    }
   }
 }
 

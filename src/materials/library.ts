@@ -83,7 +83,8 @@ export function texture(pixels: Uint8ClampedArray, { width, height, tiles }: Pic
   result.magFilter = THREE.LinearFilter;
   result.minFilter = THREE.LinearMipmapLinearFilter;
   result.generateMipmaps = true;
-  result.anisotropy = 4;
+  // The bumps can do without: it is their colours that would swim or blur on a floor that goes far off.
+  result.anisotropy = isColour ? 4 : 1;
   result.needsUpdate = true;
   return result;
 }

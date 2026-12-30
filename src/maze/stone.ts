@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MaterialLibrary, MaterialName } from '../materials/library';
+import { lessRepeated, varietyOf } from '../materials/variedMaterial';
 import { projectUVs } from '../props/parts';
 import { metres } from '../scale';
 import type { Rgb } from './plan';
@@ -44,8 +45,9 @@ export function stoneMaterial(library: MaterialLibrary, name: MaterialName): THR
   const mine = stones.get(library) ?? new Map<MaterialName, THREE.MeshLambertMaterial>();
   stones.set(library, mine);
   if (!mine.has(name)) {
-    const { map, normalMap } = library.get(name);
-    mine.set(name, shaded(new THREE.MeshLambertMaterial({ map, normalMap })));
+    const full = library.get(name);
+    // With the castle's own way of having its pictures not look repeated.
+    mine.set(name, lessRepeated(shaded(new THREE.MeshLambertMaterial({ map: full.map, normalMap: full.normalMap })), varietyOf(full)));
   }
   return mine.get(name)!;
 }

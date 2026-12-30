@@ -11,6 +11,7 @@ import { chandelier, floorCandelabrum } from '../props/candles';
 import { altar } from '../props/church';
 import { box, Parts } from '../props/parts';
 import { pointedWindow, roseWindow, traceriedWindow } from '../props/windows';
+import { lessRepeated, varietyOf } from '../materials/variedMaterial';
 import { shaded } from '../maze/stone';
 import { metres } from '../scale';
 import { ALTAR, ARM, BAYS, CANDELABRA, CHANCEL, GALLERY, HALF, HEIGHT, NAVE, PIER, stairHeight, WALLS, type WindowPlace } from './plan';
@@ -165,8 +166,9 @@ export function buildChurch(library: MaterialLibrary): Church {
   // The simplest light there is, which a headset draws much faster, for what fills most of the picture.
   const solid = built.children as THREE.Mesh[];
   for (const mesh of solid) {
-    const { map, normalMap } = mesh.material as THREE.MeshStandardMaterial;
-    mesh.material = shaded(new THREE.MeshLambertMaterial({ map, normalMap }), indoors, outdoors);
+    const full = mesh.material as THREE.MeshStandardMaterial;
+    const { map, normalMap } = full;
+    mesh.material = lessRepeated(shaded(new THREE.MeshLambertMaterial({ map, normalMap }), indoors, outdoors), varietyOf(full));
   }
   object.add(built);
 
