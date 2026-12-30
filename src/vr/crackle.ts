@@ -1,7 +1,7 @@
 // The sounds of the lightning, made by code as the castle's others are.
 import { createRng, type Rng } from '../rng';
 import { bandPass } from '../music/sound/filters';
-import { blank, burst } from '../sounds/shaping';
+import { blank, burst, grunts, ring } from '../sounds/shaping';
 
 export const CRACKLE_RATE = 24000;
 
@@ -56,23 +56,114 @@ export function blast(seed = 3): Float32Array {
   return pressed(out, 0.4);
 }
 
-/** A mech's gun: a note that falls. */
-export function shotAway(): Float32Array {
-  const out = blank(0.4, CRACKLE_RATE);
-  let turn = 0;
-  for (let k = 0; k < out.length; k++) {
-    const at = k / CRACKLE_RATE;
-    turn += (160 + 900 * Math.exp(-at / 0.07)) / CRACKLE_RATE;
-    out[k] = (Math.sin(turn * 2 * Math.PI) + 0.4 * Math.sin(turn * 4 * Math.PI)) * Math.exp(-at / 0.11);
+/** A mech's step: the whine of its knee, its foot on the flagstones, and the plates that settle after it. Played slower for a bigger one. */
+export function tread(seed = 4): Float32Array {
+  const out = blank(0.9, CRACKLE_RATE);
+  const rng = createRng(seed);
+  let [turn, second] = [0, 0];
+  const LIFT = 0.24;
+  for (let k = 0; k < LIFT * CRACKLE_RATE; k++) {
+    const part = k / CRACKLE_RATE / LIFT;
+    turn += (210 + 170 * Math.sin(part * Math.PI)) / CRACKLE_RATE;
+    second += (640 + 420 * Math.sin(part * Math.PI)) / CRACKLE_RATE;
+    out[k] += Math.sin(part * Math.PI) * 0.2 * (Math.tanh(3 * Math.sin(turn * 2 * Math.PI)) * 0.6 + 0.3 * Math.sin(second * 2 * Math.PI));
   }
+  burst(out, CRACKLE_RATE, rng, { at: LIFT, size: 16, dies: 0.12, rises: 0.003, filter: bandPass(CRACKLE_RATE, 75, 0.8) });
+  burst(out, CRACKLE_RATE, rng, { at: LIFT, size: 5, dies: 0.05, rises: 0.001, filter: bandPass(CRACKLE_RATE, 320, 0.9) });
+  ring(out, CRACKLE_RATE, LIFT, [[410, 16, 0.3], [663, 20, 0.2], [1090, 26, 0.12]]);
+  burst(out, CRACKLE_RATE, rng, { at: LIFT + 0.11, size: 1.4, dies: 0.018, rises: 0.0005, filter: bandPass(CRACKLE_RATE, 1900, 3) });
+  return pressed(out, 0.3);
+}
+
+/** What a player says when they are hit: a short breath knocked out of them, "oof". `voice` makes one unlike the next. */
+export function oof(voice: number): Float32Array {
+  const rng = createRng(20 + voice);
+  const pitch = 128 - 9 * voice;
+  const said = grunts(CRACKLE_RATE, rng, pitch, [[0.2 + 0.03 * voice, 1.25, 0.72, [360, 820], 1, 0.02]], 0.2);
+  const out = blank(0.62, CRACKLE_RATE);
+  // The breath itself, and the f that it ends with.
+  out.set(said.subarray(0, out.length).map((v) => v * 1.4));
+  burst(out, CRACKLE_RATE, rng, { size: 1.1, dies: 0.03, rises: 0.012, filter: bandPass(CRACKLE_RATE, 520, 1.5) });
+  burst(out, CRACKLE_RATE, rng, { at: 0.19 + 0.03 * voice, size: 0.5, dies: 0.055, rises: 0.03, filter: bandPass(CRACKLE_RATE, 4200, 0.8) });
   return pressed(out, 0.1);
 }
 
-/** A mech's foot on the flagstones. */
-export function tread(seed = 4): Float32Array {
-  const out = blank(0.5, CRACKLE_RATE);
+/** A minigun's barrels, from still to as fast as they go: a whine that climbs, over the rattle of its bearings. */
+export function spinUp(seconds: number, seed = 6): Float32Array {
+  const out = blank(seconds, CRACKLE_RATE);
   const rng = createRng(seed);
-  burst(out, CRACKLE_RATE, rng, { size: 10, dies: 0.09, rises: 0.003, filter: bandPass(CRACKLE_RATE, 65, 0.8) });
-  burst(out, CRACKLE_RATE, rng, { size: 1.2, dies: 0.02, rises: 0.001, filter: bandPass(CRACKLE_RATE, 1500, 2) });
-  return pressed(out, 0.15);
+  const rattle = bandPass(CRACKLE_RATE, 1700, 1.2);
+  let [turn, whine] = [0, 0];
+  for (let k = 0; k < out.length; k++) {
+    const part = Math.min(1, k / CRACKLE_RATE / 1.8);
+    turn += (4 + 56 * part ** 1.5) / CRACKLE_RATE;
+    whine += (90 + 620 * part ** 1.3) / CRACKLE_RATE;
+    const tick = Math.max(0, Math.cos(turn * 2 * Math.PI)) ** 8;
+    out[k] = (0.25 + 0.75 * part) * (0.4 * Math.sin(whine * 2 * Math.PI) + 0.2 * Math.sin(whine * 4 * Math.PI + 1) + 1.5 * tick * rattle(rng() * 2 - 1));
+  }
+  return pressed(out, 0.3);
+}
+
+/** One round of it. */
+export function round(seed = 7): Float32Array {
+  const out = blank(0.16, CRACKLE_RATE);
+  const rng = createRng(seed);
+  burst(out, CRACKLE_RATE, rng, { size: 5, dies: 0.008, rises: 0.0004, filter: (x) => x });
+  burst(out, CRACKLE_RATE, rng, { size: 14, dies: 0.03, rises: 0.001, filter: bandPass(CRACKLE_RATE, 190, 0.8) });
+  return pressed(out, 0.04);
+}
+
+/** A mortar's cough, as a shell is let go. */
+export function thump(seed = 8): Float32Array {
+  const out = blank(0.6, CRACKLE_RATE);
+  const rng = createRng(seed);
+  let turn = 0;
+  for (let k = 0; k < out.length; k++) {
+    const at = k / CRACKLE_RATE;
+    turn += (55 + 150 * Math.exp(-at / 0.05)) / CRACKLE_RATE;
+    out[k] = 1.6 * Math.sin(turn * 2 * Math.PI) * Math.exp(-at / 0.13);
+  }
+  burst(out, CRACKLE_RATE, rng, { size: 5, dies: 0.05, rises: 0.002, filter: bandPass(CRACKLE_RATE, 600, 0.7) });
+  return pressed(out, 0.2);
+}
+
+/** A cloud that is pointed at: quick thin sparks, that can go round for as long as it is. */
+export function fizz(seed = 9): Float32Array {
+  const out = blank(1.6, CRACKLE_RATE);
+  sparks(out, createRng(seed), 0, 1.55, 55, 1.6);
+  return pressed(out, 0.05);
+}
+
+/** A piece of loot found: a few bells, one over the other. */
+export function found(): Float32Array {
+  const out = blank(1.5, CRACKLE_RATE);
+  [784, 988, 1175, 1568].forEach((hertz, k) => ring(out, CRACKLE_RATE, k * 0.075, [[hertz, 4, 0.5], [hertz * 2.01, 7, 0.2], [hertz * 3.02, 11, 0.1]]));
+  return pressed(out, 0.4);
+}
+
+/** What a player says when a heart gets to them: a soft "aww" that swells, rises a little and melts away. */
+export function aww(voice: number): Float32Array {
+  const rng = createRng(40 + voice);
+  const rise = 1.22 + 0.08 * voice;
+  return pressed(grunts(CRACKLE_RATE, rng, 142 - 7 * voice, [[0.26, 1, rise, [560, 860], 0.8, -0.05], [0.75 + 0.1 * voice, rise, 0.8, [600, 900], 1, 0.05]], 0.03), 0.25);
+}
+
+/** A heart let go: a small round pop. */
+export function pop(seed = 10): Float32Array {
+  const out = blank(0.22, CRACKLE_RATE);
+  let turn = 0;
+  for (let k = 0; k < out.length; k++) {
+    const at = k / CRACKLE_RATE;
+    turn += (330 + 520 * (1 - Math.exp(-at / 0.03))) / CRACKLE_RATE;
+    out[k] = Math.sin(turn * 2 * Math.PI) * Math.min(1, at / 0.004) * Math.exp(-at / 0.045);
+  }
+  burst(out, CRACKLE_RATE, createRng(seed), { size: 0.6, dies: 0.01, rises: 0.001, filter: bandPass(CRACKLE_RATE, 1500, 1) });
+  return pressed(out, 0.05);
+}
+
+/** A big heart that bursts into little ones: two soft bells. */
+export function twinkle(): Float32Array {
+  const out = blank(1, CRACKLE_RATE);
+  [1047, 1319].forEach((hertz, k) => ring(out, CRACKLE_RATE, k * 0.06, [[hertz, 6, 0.5], [hertz * 2, 10, 0.15]]));
+  return pressed(out, 0.4);
 }

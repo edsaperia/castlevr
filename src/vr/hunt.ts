@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import type { MechModel } from '../mechs/models';
 import { METRES_PER_UNIT, metres } from '../scale';
-import { AIMS, createFoes, FALLS_APART, muzzleOf, strideOf, type Foe, type Player } from './foes';
+import { isUnderSky, type Place } from '../maze/space';
+import { createFoes, FALLS_APART, muzzleOf, strideOf, type Foe, type FoeKind, type Player } from './foes';
 import type { Glows } from './glows';
-import type { Place } from './plan';
+import { createHearts } from './hearts';
 import type { Sounds } from './sounds';
 
 const SHOT = new THREE.Color(1, 0.32, 0.08);
@@ -12,6 +13,10 @@ const FIRE = [new THREE.Color(1, 0.75, 0.4), new THREE.Color(1, 0.3, 0.06), new 
 /** Seconds that a shot's end is seen, and that the player sees red. */
 const SPARKS = 0.35;
 const HURTS = 0.8;
+/** And that pass at least from one "oof" to the next. */
+const OOFS = 1;
+const AWWS = 1.7;
+const PINK = new THREE.Color(1, 0.25, 0.5);
 const PUFFS = 11;
 
 /** The same number for the same ones each time, from -1 to 1. */
@@ -25,10 +30,29 @@ export interface Hunt {
   /** `hurt` is called as a shot hits the player. */
   draw(seconds: number, player: Player | undefined, hurt: () => void): void;
   foes: ReturnType<typeof createFoes>;
+  /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
+  befriend(isFriendly: boolean): void;
+  /** Whether a hand points right at one. */
+  isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
 }
 
 export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D): Hunt {
-  const foes = createFoes(Math.random, models);
+  // Those with barrels that go round have miniguns, and the rest lob shells.
+  const kinds: FoeKind[] = models.map((model) => ({ tall: model.tall, across: model.across, muzzle: model.muzzle, gun: model.parts.some(({ is }) => is === 'spin') ? 'minigun' : 'shells' }));
+  const foes = createFoes(Math.random, kinds);
+  let isFriendly = false;
+  const hearts = createHearts();
+  /** The little ones that a heart bursts into. */
+  const burst: { at: THREE.Vector3; way: THREE.Vector3; age: number; size: number; lean: number }[] = [];
+  const burstAt = (place: Place, many: number) => {
+    const at = inUnits(place, new THREE.Vector3());
+    for (let k = 0; k < many; k++) {
+      const [round, out] = [Math.random() * 2 * Math.PI, 0.3 + 0.9 * Math.random()];
+      burst.push({ at: at.clone(), way: new THREE.Vector3(out * Math.cos(round), 0.6 + 1.1 * Math.random(), out * Math.sin(round)).multiplyScalar(metres(1)), age: 0, size: 0.1 + 0.14 * Math.random(), lean: Math.random() - 0.5 });
+    }
+    if (burst.length > 90) burst.splice(0, burst.length - 90);
+    return at;
+  };
   const object = new THREE.Group();
   const shade = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
   const shadeMaterial = new THREE.ShaderMaterial({
@@ -45,16 +69,23 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
   });
   // Red round the edge of what the player sees, and always there, so that no shader is built as they are first hit.
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), new THREE.ShaderMaterial({
-    uniforms: { hurt: { value: 0 } },
+    uniforms: { hurt: { value: 0 }, hue: { value: new THREE.Color() } },
     transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide,
     vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float hurt; varying vec3 at; void main() { float edge = smoothstep(0.92, 0.5, -normalize(at).z); gl_FragColor = vec4(0.7, 0.02, 0.0, hurt * (0.04 + 0.42 * edge)); }',
+    fragmentShader: 'uniform float hurt; uniform vec3 hue; varying vec3 at; void main() { float edge = smoothstep(0.92, 0.5, -normalize(at).z); gl_FragColor = vec4(hue, hurt * (0.04 + 0.42 * edge)); }',
   }));
   red.frustumCulled = false;
   red.renderOrder = 20;
   head.add(red);
+  object.add(hearts.object);
   let hurtFor = 0;
-  const sparks: { at: THREE.Vector3; age: number }[] = [];
+  let sinceOof = OOFS;
+  const sparks: { at: THREE.Vector3; age: number; size: number }[] = [];
+  const spark = (place: Place, size: number) => {
+    const at = inUnits(place, new THREE.Vector3());
+    sparks.push({ at, age: 0, size });
+    return at;
+  };
   const [at, way, colour] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
 
   /** A leg goes back with the ground while its foot is down, and is lifted forward again. */
@@ -71,7 +102,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     if (player) {
       const angle = Math.atan2(foe.at.x - player.eye.x, foe.at.z - player.eye.z) - foe.turn;
       aside = THREE.MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -0.9, 0.9);
-      up = THREE.MathUtils.clamp(Math.atan2(player.eye.y - 0.35 - foe.height * 0.7, Math.hypot(player.eye.x - foe.at.x, player.eye.z - foe.at.z)), -0.6, 0.7);
+      up = foe.spun >= 0 ? foe.up : THREE.MathUtils.clamp(Math.atan2(player.eye.y - 0.35 - foe.at.y - foe.height * 0.7, Math.hypot(player.eye.x - foe.at.x, player.eye.z - foe.at.z)), -0.6, 0.7);
     }
     const ease = Math.min(1, seconds * 3);
     parts.forEach(({ is, at: from }, k) => {
@@ -79,7 +110,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       bone.position.copy(rest[k]);
       bone.scale.setScalar(1);
       if (is === 'leg') {
-        const part = (phase + (from[0] > 0 ? 0.5 : 0)) % 1;
+        const part = (((phase + (from[0] > 0 ? 0.5 : 0)) % 1) + 1) % 1;
         const isDown = part < 0.5;
         const reach = isDown ? 1 - part * 4 : -Math.cos((part - 0.5) * 2 * Math.PI);
         bone.rotation.set(Math.asin(Math.min(0.9, (0.15 / from[1]) * 1)) * reach, 0, 0);
@@ -93,7 +124,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       } else if (is === 'head') bone.rotation.y += (aside * 0.4 - bone.rotation.y) * ease;
       else if (is === 'arm') bone.rotation.x += (up + 0.04 * sway * Math.sign(from[0]) - bone.rotation.x) * ease;
       else if (is === 'launcher') bone.rotation.x += (up * 0.6 - bone.rotation.x) * ease;
-      else if (is === 'spin') bone.rotation.z += seconds * (foe.reload < AIMS ? 22 : 2);
+      else if (is === 'spin') bone.rotation.z += seconds * (1 + 30 * foe.heat ** 2);
     });
   }
 
@@ -113,7 +144,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       for (const [n, axis] of (['x', 'y', 'z'] as const).entries()) bone.rotation[axis] += 5 * dice(k, foe.kind, 4 + n) * seconds * (fell > 0.05 - from[1] ? 1 : 0);
       bone.scale.setScalar(Math.max(size, 1e-3));
     });
-    const middle = foe.height * 0.55;
+    const middle = foe.at.y + foe.height * 0.55;
     for (let k = 0; k < PUFFS; k++) {
       const own = age - 0.05 * Math.abs(dice(k, foe.kind, 9)) * (k ? 1 : 0);
       const life = own / (0.55 + 0.45 * Math.abs(dice(k, foe.kind, 8)));
@@ -129,6 +160,10 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
   return {
     object,
     foes,
+    befriend(friendly) { isFriendly = friendly; },
+    isAimedAt(from, direction) {
+      return foes.hitBy({ x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT }, direction) !== undefined;
+    },
     strike(from, direction, farthest) {
       const place = { x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT };
       const hit = foes.hitBy(place, direction);
@@ -139,18 +174,38 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       return struck;
     },
     draw(seconds, player, hurt) {
+      sinceOof += seconds;
       if (player) {
         for (const told of foes.pass(seconds, player)) {
-          if ('at' in told) {
-            const spark = { at: inUnits(told.at, new THREE.Vector3()), age: 0 };
-            sparks.push(spark);
-            sounds.play('crack', told.kind === 'hurts' ? 0.7 : 0.35, 0.6, spark.at);
-            if (told.kind === 'hurts') {
-              hurtFor = HURTS;
-              hurt();
+          if ('foe' in told) {
+            const { foe } = told;
+            inUnits(foe.at, at);
+            // The bigger, the deeper and the louder.
+            const deep = (1.75 / foe.height) ** 0.95;
+            if (told.kind === 'steps') sounds.play('tread', 0.55 * foe.height ** 0.8, 1.45 * deep, at);
+            else if (told.kind === 'shoots') {
+              if (isFriendly) sounds.play('pop', 1, 0.75, at);
+              else sounds.play('thump', 1.1, 1.3 * deep, at);
             }
-          } else if (told.kind === 'steps') sounds.play('tread', 0.35 * told.foe.height, 1.4 - 0.15 * told.foe.height, inUnits(told.foe.at, at));
-          else sounds.play('shotAway', 0.6, 1.2 - 0.1 * told.foe.height, inUnits(told.foe.at, at));
+            else if (told.kind === 'spins') sounds.play('spinUp', 0.6, 1, at);
+            else if (isFriendly) sounds.play('pop', 0.5, 1.1 + Math.random() * 0.5, at);
+            else {
+              sounds.play('round', 0.55, 0.9 + Math.random() * 0.2, at);
+              glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.5), FIRE[0], 1.4);
+            }
+          } else if (isFriendly && told.kind === 'lands') sounds.play('twinkle', 0.8, 0.95 + Math.random() * 0.15, burstAt(told.at, 14));
+          else if (isFriendly && told.kind === 'pings') burstAt(told.at, 2);
+          else if (told.kind === 'lands') sounds.play('blast', 1, 1.5, spark(told.at, 2.6));
+          else if (told.kind === 'pings') spark(told.at, 0.5);
+          else {
+            hurtFor = HURTS;
+            red.material.uniforms.hue.value.setRGB(...(isFriendly ? [1, 0.22, 0.55] as const : [0.7, 0.02, 0] as const));
+            // A burst knocks the breath out of them once, and not ten times a second.
+            if (sinceOof < (isFriendly ? AWWS : OOFS)) continue;
+            sinceOof = 0;
+            sounds.play(`${isFriendly ? 'aww' : 'oof'} ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1, 0.95 + Math.random() * 0.1);
+            hurt();
+          }
         }
       }
       for (const foe of foes.foes) {
@@ -162,27 +217,55 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           continue;
         }
         const half = metres(foe.height * models[foe.kind].across * 0.6);
-        shadow.position.set(metres(foe.at.x), 0.006, metres(foe.at.z));
+        shadow.position.set(metres(foe.at.x), metres(foe.at.y) + 0.02, metres(foe.at.z));
         shadow.scale.setScalar(foe.state === 'broken' ? half * Math.max(1e-4, 1 - foe.broken / 0.6) : half);
         if (foe.state === 'broken') fall(foe, seconds);
         else {
           pose(foe, player, seconds);
-          const heat = 1 - foe.reload / AIMS;
-          if (heat > 0) glows.add(inUnits(muzzleOf(foe, models), at), metres(0.1 + 0.35 * heat), SHOT, 2 * heat);
+          const { sky } = (mesh.material as THREE.Material).userData as { sky: { value: number } };
+          sky.value += ((isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
+          if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : SHOT, (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);
         }
       }
-      for (const shot of foes.shots) {
+      hearts.begin(head);
+      for (const [k, shot] of foes.shots.entries()) {
         inUnits(shot.at, at);
         inUnits(shot.way, way);
-        glows.add(at, metres(0.42), SHOT, 1.6);
-        glows.add(at, metres(0.13), FIRE[0], 3);
-        for (let k = 1; k < 4; k++) glows.add(at.addScaledVector(way, -0.14), metres(0.26 - 0.05 * k), SHOT, 1.2 - 0.3 * k);
+        if (isFriendly) {
+          const isBig = shot.kind === 'shell';
+          // The big ones beat as they fly.
+          hearts.add(at, metres(isBig ? 0.62 + 0.09 * Math.sin(shot.left * 11) : 0.2), isBig ? 0.25 * Math.sin(shot.left * 3) : 0.3 * (k % 3 - 1), !isBig && k % 2 === 1);
+          glows.add(at, metres(isBig ? 0.75 : 0.22), PINK, isBig ? 0.16 : 0.12);
+          if (isBig) for (let n = 1; n < 4; n++) hearts.add(at.addScaledVector(way, -0.07), metres(0.24 - 0.05 * n), 0.4 * (n % 2 ? 1 : -1), true);
+          continue;
+        }
+        if (shot.kind === 'bullet') {
+          way.normalize();
+          for (let k = 0; k < 3; k++) glows.add(at.addScaledVector(way, k ? -0.09 : 0), metres(0.12 - 0.025 * k), FIRE[k ? 1 : 0], 2.4 - 0.7 * k);
+          continue;
+        }
+        glows.add(at, metres(0.6), SHOT, 1.6);
+        glows.add(at, metres(0.2), FIRE[0], 3);
+        for (let k = 1; k < 6; k++) glows.add(at.addScaledVector(way, -0.035), metres(0.34 - 0.045 * k), SHOT, 1.1 - 0.18 * k);
       }
+      for (let k = burst.length - 1; k >= 0; k--) {
+        const one = burst[k];
+        one.age += seconds;
+        const left = 1 - one.age / 1.3;
+        if (left <= 0) {
+          burst.splice(k, 1);
+          continue;
+        }
+        one.at.addScaledVector(one.way, seconds * left);
+        hearts.add(one.at, metres(one.size * Math.min(1, one.age / 0.08) * Math.min(1, left * 2)), one.lean + 0.3 * Math.sin(one.age * 6), k % 2 === 1);
+      }
+      hearts.end();
       for (let k = sparks.length - 1; k >= 0; k--) {
-        const spark = sparks[k];
-        spark.age += seconds;
-        if (spark.age > SPARKS) sparks.splice(k, 1);
-        else glows.add(spark.at, metres(0.3 + 1.2 * spark.age), SHOT, 2 * (1 - spark.age / SPARKS) ** 2);
+        const one = sparks[k];
+        one.age += seconds;
+        const left = 1 - one.age / (SPARKS * (one.size > 1 ? 1.6 : 1));
+        if (left <= 0) sparks.splice(k, 1);
+        else glows.add(one.at, metres(one.size * (0.3 + 1.2 * (1 - left) ** 0.6)), SHOT, 2 * left ** 2);
       }
       hurtFor = Math.max(0, hurtFor - seconds);
       // It comes and goes softly, however often they are hit.

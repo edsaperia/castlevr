@@ -7,7 +7,7 @@ export const CHANCEL = 18;
 export const ARM = 18;
 export const HEIGHT = 20;
 /** A gallery round three sides of the nave, with a stair up to each end of it by the crossing. */
-export const GALLERY = { height: 5, thick: 0.35, inner: 3.5, end: -36, stairTop: -16, stairFoot: -7 };
+export const GALLERY = { height: 6, thick: 0.35, inner: 3.5, end: -36, stairTop: -16, stairFoot: -7 };
 export const PIER = { every: 4, wide: 0.7, thick: 0.5 };
 export const ALTAR = { scale: 1.5, width: 3.3, depth: 1.35 };
 export const CANDELABRA = [-2.6, 2.6].map((x) => ({ x, z: 15.4 }));
@@ -16,88 +16,32 @@ export const CANDELABRA = [-2.6, 2.6].map((x) => ({ x, z: 15.4 }));
 export const BAYS: readonly (readonly [x: number, z: number])[] = [[0, -36], [0, -24], [0, -12], [0, 0], [0, 12], [-12, 0], [12, 0]];
 
 export interface WindowPlace { kind: 'pointed' | 'great' | 'rose'; /** To the right, as seen from inside. */ along: number; sill: number; width: number; height: number }
-export interface Wall { x: number; z: number; /** The way it faces, as a turn from +z. */ turn: number; width: number; windows: readonly WindowPlace[] }
+export interface DoorPlace { along: number; sill: number; width: number; height: number }
+export interface Wall { doors?: readonly DoorPlace[]; x: number; z: number; /** The way it faces, as a turn from +z. */ turn: number; width: number; windows: readonly WindowPlace[] }
 
 const [NORTH, SOUTH, WEST, EAST] = [0, Math.PI, Math.PI / 2, -Math.PI / 2];
 const pointed = (along: number, sill: number, width: number, height: number): WindowPlace => ({ kind: 'pointed', along, sill, width, height });
 const lancet = (along: number) => pointed(along, 1.2, 1.3, 2.9);
-/** Over the gallery, and under it but where the stair is. The lower ones are away from the piers. */
-const naveWindows = (stairAt: -1 | 1) => [-12, 0, 12].flatMap((along) => [pointed(along, 7, 3, 8), ...(along === 12 * stairAt ? [] : [lancet(along)])]);
-const tall = pointed(0, 4, 2.6, 9);
+const door = (along = 0, height = 3.4, width = 2.4, sill = 0): DoorPlace => ({ along, sill, width, height });
+/** Over the gallery, and one under it: there is a door at its north end, and a stair at its south. */
+const naveWindows = [...[-12, 0, 12].map((along) => pointed(along, 7, 3, 8)), lancet(0)];
+const tall = pointed(0, 4.4, 2.6, 9);
 
 export const WALLS: readonly Wall[] = [
-  { x: 0, z: NAVE, turn: NORTH, width: 12, windows: [lancet(-3.6), lancet(3.6), { kind: 'rose', along: 0, sill: 8, width: 6.5, height: 6.5 }] },
+  { x: 0, z: NAVE, turn: NORTH, width: 12, windows: [lancet(-3.6), lancet(3.6), { kind: 'rose', along: 0, sill: 10.6, width: 6.5, height: 6.5 }], doors: [door(0, 4.6, 3), door(0, 3.6, 2.6, GALLERY.height)] },
   // Seen from inside, the right of a west wall is its north end, and the right of an east wall its south.
-  { x: -HALF, z: -24, turn: WEST, width: 36, windows: naveWindows(-1) },
-  { x: HALF, z: -24, turn: EAST, width: 36, windows: naveWindows(1) },
-  { x: -12, z: -HALF, turn: NORTH, width: 12, windows: [tall] },
-  { x: 12, z: -HALF, turn: NORTH, width: 12, windows: [tall] },
-  { x: -12, z: HALF, turn: SOUTH, width: 12, windows: [tall] },
-  { x: 12, z: HALF, turn: SOUTH, width: 12, windows: [tall] },
-  { x: -ARM, z: 0, turn: WEST, width: 12, windows: [pointed(0, 3, 4.5, 11)] },
-  { x: ARM, z: 0, turn: EAST, width: 12, windows: [pointed(0, 3, 4.5, 11)] },
-  { x: -HALF, z: 12, turn: WEST, width: 12, windows: [tall] },
-  { x: HALF, z: 12, turn: EAST, width: 12, windows: [tall] },
+  { x: -HALF, z: -24, turn: WEST, width: 36, windows: naveWindows, doors: [door(12)] },
+  { x: HALF, z: -24, turn: EAST, width: 36, windows: naveWindows, doors: [door(-12)] },
+  { x: -12, z: -HALF, turn: NORTH, width: 12, windows: [tall], doors: [door()] },
+  { x: 12, z: -HALF, turn: NORTH, width: 12, windows: [tall], doors: [door()] },
+  { x: -12, z: HALF, turn: SOUTH, width: 12, windows: [tall], doors: [door()] },
+  { x: 12, z: HALF, turn: SOUTH, width: 12, windows: [tall], doors: [door()] },
+  { x: -ARM, z: 0, turn: WEST, width: 12, windows: [pointed(0, 5.2, 4.5, 10)], doors: [door(0, 4.2, 3)] },
+  { x: ARM, z: 0, turn: EAST, width: 12, windows: [pointed(0, 5.2, 4.5, 10)], doors: [door(0, 4.2, 3)] },
+  { x: -HALF, z: 12, turn: WEST, width: 12, windows: [tall], doors: [door()] },
+  { x: HALF, z: 12, turn: EAST, width: 12, windows: [tall], doors: [door()] },
   { x: 0, z: CHANCEL, turn: SOUTH, width: 12, windows: [{ kind: 'great', along: 0, sill: 4.2, width: 6, height: 11.5 }] },
-];
-
-export interface Place { x: number; y: number; z: number }
-const ELBOW_ROOM = 0.4;
-/** The highest that a foot is lifted at once. */
-const STEP = 0.6;
-
-export const isInside = (x: number, z: number, room = 0): boolean =>
-  (Math.abs(x) <= HALF - room && z >= NAVE + room && z <= CHANCEL - room) || (Math.abs(x) <= ARM - room && Math.abs(z) <= HALF - room);
-
-const solids = [
-  ...[0, 1, 2, 3, 4, 5].flatMap((k) => [-1, 1].map((side) => ({ x: side * GALLERY.inner, z: GALLERY.end + k * PIER.every, wide: PIER.thick, long: PIER.wide }))),
-  { x: 0, z: CHANCEL - ALTAR.depth / 2, wide: ALTAR.width, long: ALTAR.depth },
-  ...CANDELABRA.map(({ x, z }) => ({ x, z, wide: 0.3, long: 0.3 })),
 ];
 
 export const stairHeight = (z: number): number =>
   GALLERY.height * Math.min(1, Math.max(0, (GALLERY.stairFoot - z) / (GALLERY.stairFoot - GALLERY.stairTop)));
-
-/** The height of the floor, stair or gallery that somebody at height `y` stands on here; nothing where they cannot. */
-export function standAt(x: number, z: number, y: number): number | undefined {
-  if (!isInside(x, z, ELBOW_ROOM)) return undefined;
-  const aside = Math.abs(x);
-  const { inner, end, stairTop, stairFoot, height } = GALLERY;
-  const isInStrip = aside >= inner + 0.3 && aside <= HALF;
-  const heights: number[] = [];
-  const isStair = z > stairTop - 0.3 && z < stairFoot && aside > inner - 0.3 && aside <= HALF;
-  const isSolid = solids.some((solid) => Math.abs(x - solid.x) < solid.wide / 2 + 0.25 && Math.abs(z - solid.z) < solid.long / 2 + 0.25);
-  if (!isStair && !isSolid) heights.push(0);
-  if (isInStrip && z > stairTop && z < stairFoot) heights.push(stairHeight(z));
-  if (z <= end - 0.3 || (isInStrip && z <= stairTop)) heights.push(height);
-  return heights.find((at) => Math.abs(at - y) <= STEP);
-}
-
-/** Takes a step, or as much of it as there is room for, sliding along what is in the way. */
-export function walkBy(from: Place, step: { x: number; z: number }): Place {
-  for (const [x, z] of [[from.x + step.x, from.z + step.z], [from.x + step.x, from.z], [from.x, from.z + step.z]]) {
-    const y = standAt(x, z, from.y);
-    if (y !== undefined) return { x, y, z };
-  }
-  return from;
-}
-
-const isUnderGallery = (x: number, z: number) => z < GALLERY.end || (Math.abs(x) > GALLERY.inner && z < GALLERY.stairTop);
-
-/** Whether a small thing in the air here would be in a wall, the floor, the gallery or a stair. */
-export function isSolid(x: number, y: number, z: number): boolean {
-  if (!isInside(x, z) || y < 0 || y > HEIGHT - 1) return true;
-  if (isUnderGallery(x, z) && y > GALLERY.height - GALLERY.thick && y < GALLERY.height) return true;
-  if (Math.abs(x) > GALLERY.inner && z >= GALLERY.stairTop && z < GALLERY.stairFoot && y < stairHeight(z)) return true;
-  return y < GALLERY.height && solids.slice(0, 12).some((pier) => Math.abs(x - pier.x) < pier.wide / 2 && Math.abs(z - pier.z) < pier.long / 2);
-}
-
-/** Whether nothing is between two places. */
-export function canSee(from: Place, to: Place): boolean {
-  const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / 0.25);
-  for (let k = 1; k < steps; k++) {
-    const part = k / steps;
-    if (isSolid(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, from.z + (to.z - from.z) * part)) return false;
-  }
-  return true;
-}

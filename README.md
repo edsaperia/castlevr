@@ -1,15 +1,19 @@
 # Castle VR
 
-A great stone church to walk about in with a VR headset, and lightning to play with. It is a web page: open
+A great church and a labyrinth of halls, towers and courts round it, to explore with a VR headset, and lightning to play with. It is a web page: open
 **https://edsaperia.github.io/castlevr/** in the headset's browser and press Enter VR.
 
-- **Left stick:** walk. Two stairs in the nave go up to the gallery.
+- **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
 - **Right stick:** turn, faster the further you push it.
-- **Left trigger:** point at a cloud and press once, to draw out its lightning; you can walk on as it pours. A cloud gives three bolts, and you can hold nine.
-- **Right trigger:** let a bolt go, wherever you point.
+- **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
+  A cloud gives three bolts, and you can hold twelve. Point anywhere else to let a bolt go.
+- **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off.
 
-Mechs come for you, three at the most. They start out of your sight, walk slowly up and shoot; the guns glow first. One bolt breaks
-one up. Being hit only shows red and shakes the controllers.
+Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
+
+Mechs come for you, three at the most. They start out of your sight and keep their distance. Most lob slow shells at where you stand; two
+kinds have miniguns, which take a while to spin up and turn slowly. One bolt breaks one up. Being hit shows red and hurts nothing but
+your pride. Friendly ones do all the same with hearts, and the red is pink.
 
 A day and a night pass in three minutes.
 
@@ -22,8 +26,12 @@ A day and a night pass in three minutes.
 
 Every push to `main` is tested and goes live in a minute or two.
 
-`src/vr/` is what is made for this page: where the walls are and where one can stand (`plan.ts`), the church as it is drawn
-(`church.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `storm.ts`, `arcs.ts`,
+`src/maze/` is the labyrinth. It is one map, drawn by hand as a few small plans in letters (`plan.ts`): change a letter and the rooms,
+walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` where one can stand, walk and see, and `build.ts`
+draws it.
+
+`src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
+(`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `storm.ts`, `arcs.ts`,
 `crackle.ts`, `sounds.ts`), the mechs (`foes.ts` for what they do and `hunt.ts` for how they look), and the whole of it together
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
 `tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied from [castle](https://github.com/edsaperia/castle), as it was on

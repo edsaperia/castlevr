@@ -1,0 +1,83 @@
+// The labyrinth's stone: the castle's own materials, drawn with the simplest light there is, for a headset. One light from all round
+// has to do for the courts and for the halls, so each corner says how much of the sky it sees.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { MaterialLibrary, MaterialName } from '../materials/library';
+import { projectUVs } from '../props/parts';
+import { metres } from '../scale';
+import type { Rgb } from './plan';
+
+/** What is left indoors of the light from all round. */
+const inside = { value: 0.1 };
+export const setInside = (share: number) => { inside.value = share; };
+
+/** Has a material take only its share of the light from all round: each corner's own, or `sky` for all of it, from 0 to 1. `open` is
+ * GLSL that says, from `vPlace` in grid units, what is outdoors after all. */
+export function shaded<T extends THREE.Material>(material: T, sky?: { value: number }, open?: string): T {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.inside = inside;
+    if (sky) {
+      shader.uniforms.skyShare = sky;
+      if (open) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPlace;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    }
+    else {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 shade;\nvarying vec4 vShade;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = shade;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vShade.rgb;');
+    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float inside;\n${sky ? `uniform float skyShare;${open ? '\nvarying vec3 vPlace;' : ''}` : 'varying vec4 vShade;'}`)
+      .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\nirradiance *= mix(inside, 1.0, ${sky ? (open ? `max(skyShare, ${open})` : 'skyShare') : 'vShade.a'});`);
+  };
+  material.customProgramCacheKey = () => `${key} shaded ${sky ? `whole ${open ?? ''}` : 'corners'}`;
+  return material;
+}
+
+const INDOORS = 0.08;
+
+/** Collects stone, given in metres, by the room it is in and what it is made of, and joins each such lot into one mesh. */
+export class Mason {
+  private readonly lots = new Map<string, THREE.BufferGeometry[]>();
+
+  constructor(private readonly library: MaterialLibrary) {}
+
+  add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: number | ((y: number) => number) = 0, isFine = false): void {
+    const laid = projectUVs(geometry.scale(metres(1), metres(1), metres(1)), this.library.span(name));
+    for (const attribute of Object.keys(laid.attributes)) if (!['position', 'normal', 'uv'].includes(attribute)) laid.deleteAttribute(attribute);
+    const { count } = laid.attributes.position;
+    // What is indoors still gets a little of it, through the gates.
+    const shade = new Uint8Array(count * 4);
+    for (let k = 0; k < count; k++) {
+      const share = typeof sky === 'number' ? sky : sky(laid.attributes.position.getY(k) / metres(1));
+      shade.set([...tint, Math.max(INDOORS, share)].map((v) => Math.round(v * 255)), k * 4);
+    }
+    laid.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true));
+    const key = `${room}|${name}${isFine ? '|fine' : ''}`;
+    const lot = this.lots.get(key);
+    if (lot) lot.push(laid);
+    else this.lots.set(key, [laid]);
+  }
+
+  build(): THREE.Mesh[] {
+    const materials = new Map<string, THREE.MeshLambertMaterial>();
+    return [...this.lots].map(([key, lot]) => {
+      const name = key.split('|')[1] as MaterialName;
+      if (!materials.has(name)) {
+        const { map, normalMap } = this.library.get(name);
+        materials.set(name, shaded(new THREE.MeshLambertMaterial({ map, normalMap })));
+      }
+      const mesh = new THREE.Mesh(mergeGeometries(lot), materials.get(name));
+      mesh.name = key;
+      // Small carving is not worth a shadow.
+      mesh.castShadow = !key.endsWith('|fine');
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      for (const geometry of lot) geometry.dispose();
+      return mesh;
+    });
+  }
+}

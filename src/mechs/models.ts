@@ -1,6 +1,7 @@
 // Nightfactor's mechs (https://github.com/edsaperia/nightfactor), as `tools/mechs/` took them out of it. Each is drawn at once, with
 // a bone for each part that moves.
 import * as THREE from 'three';
+import { shaded } from '../maze/stone';
 import file from './mechs.bin?url';
 
 export interface MechPart { is: 'root' | 'leg' | 'pelvis' | 'torso' | 'head' | 'arm' | 'launcher' | 'spin'; /** What it turns about, in heights of the mech. */ at: [number, number, number]; /** The part that it moves with. */ on: number }
@@ -37,6 +38,8 @@ function paintOf(pattern: Uint8Array, which: number, paints: readonly number[]):
 
 function materialOf(paint: THREE.Texture): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
+  const sky = { value: 0.3 };
+  material.userData.sky = sky;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paint = { value: paint };
     shader.vertexShader = shader.vertexShader
@@ -49,7 +52,7 @@ function materialOf(paint: THREE.Texture): THREE.MeshLambertMaterial {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = isLight ? vTone * 4.0 : diffuseColor.rgb * (0.05 + 0.13 * (0.5 + 0.5 * dot(normalize(vNormal), normalize(viewMatrix[1].xyz))));');
   };
   material.customProgramCacheKey = () => 'mech';
-  return material;
+  return shaded(material, sky);
 }
 
 export async function loadMechs(): Promise<MechModel[]> {

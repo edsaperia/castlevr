@@ -9,9 +9,9 @@ import { deriveSeed } from '../materials/noise';
 import { circle, pointedArch, slab } from '../props/arches';
 import { chandelier, floorCandelabrum } from '../props/candles';
 import { altar } from '../props/church';
-import { woodenDoor } from '../props/furnishings';
 import { box, Parts } from '../props/parts';
 import { pointedWindow, roseWindow, traceriedWindow } from '../props/windows';
+import { shaded } from '../maze/stone';
 import { metres } from '../scale';
 import { ALTAR, ARM, BAYS, CANDELABRA, CHANCEL, GALLERY, HALF, HEIGHT, NAVE, PIER, stairHeight, WALLS, type WindowPlace } from './plan';
 
@@ -20,6 +20,8 @@ const WALL = 0.8;
 const BACK = WALL * 0.85;
 
 export interface Church {
+  /** Another window like those of the church, or of its own size. */
+  glazier(width: number, height: number): THREE.Object3D;
   object: THREE.Group;
   windows: LightWindow[];
   stoneOf(side: Side): SideStone;
@@ -135,7 +137,8 @@ export function buildChurch(library: MaterialLibrary): Church {
 
   const lands = landings();
   const windows: LightWindow[] = [];
-  for (const { x, z, turn, width, windows: places } of WALLS) {
+  for (const { x, z, turn, width, windows: places, doors = [] } of WALLS) {
+    const doorways = doors.map(({ along, sill, width: across, height }) => pointedArch(metres(across), metres(height)).map((p) => new THREE.Vector2(p.x + metres(along), p.y + metres(sill) + 0.002)));
     const holes = places.map(({ kind, along, sill, width: across, height }) =>
       (kind === 'rose' ? circle(metres(across) / 2, metres(across) / 2) : pointedArch(metres(across), metres(height)))
         .map((p) => new THREE.Vector2(p.x * 0.97 + metres(along), p.y * 0.985 + metres(sill) + 0.005)));
@@ -143,7 +146,7 @@ export function buildChurch(library: MaterialLibrary): Church {
     const half = width / 2 - 0.005;
     const outline = points([[-half, 0], [half, 0], [half, HEIGHT], [-half, HEIGHT]]);
     const placed = new THREE.Matrix4().makeRotationY(turn).setPosition(metres(x), 0, metres(z));
-    shell.add('Ashlar wall', slab(outline, metres(WALL), holes).translate(0, 0, -metres(WALL)), placed);
+    shell.add('Ashlar wall', slab(outline, metres(WALL), [...holes, ...doorways]).translate(0, 0, -metres(WALL)), placed);
     for (const place of places) {
       const prop = windowLike(place, turn);
       prop.position.set(metres(place.along), metres(place.sill), -metres(BACK)).applyMatrix4(placed);
@@ -154,12 +157,16 @@ export function buildChurch(library: MaterialLibrary): Church {
     }
   }
 
+  const indoors = { value: 0 };
+  // Past the middle of its walls it is out in the open.
+  const [half, arm, nave, chancel] = [HALF + WALL / 2, ARM + WALL / 2, NAVE - WALL / 2, CHANCEL + WALL / 2].map((v) => metres(v).toFixed(3));
+  const outdoors = `((abs(vPlace.x) > ${half} || vPlace.z < ${nave} || vPlace.z > ${chancel}) && (abs(vPlace.x) > ${arm} || abs(vPlace.z) > ${half}) ? 1.0 : 0.0)`;
   const built = shell.build('Church');
   // The simplest light there is, which a headset draws much faster, for what fills most of the picture.
   const solid = built.children as THREE.Mesh[];
   for (const mesh of solid) {
     const { map, normalMap } = mesh.material as THREE.MeshStandardMaterial;
-    mesh.material = new THREE.MeshLambertMaterial({ map, normalMap });
+    mesh.material = shaded(new THREE.MeshLambertMaterial({ map, normalMap }), indoors, outdoors);
   }
   object.add(built);
 
@@ -179,11 +186,16 @@ export function buildChurch(library: MaterialLibrary): Church {
     return prop;
   };
   place(altar(library), 0, 0, CHANCEL, Math.PI).scale.setScalar(ALTAR.scale);
-  place(woodenDoor(library, { width: metres(2.4), height: metres(4) }), 0, 0, NAVE);
   for (const z of [-24, 0]) place(shining(chandelier(library, { diameter: metres(3.4), height: metres(11), candles: 12 }), 4, 30), 0, HEIGHT - 0.4, z);
   for (const { x, z } of CANDELABRA) place(shining(floorCandelabrum(library), 1.6, 14), x, 0, z);
   place(shining(floorCandelabrum(library), 2, 16), 0, GALLERY.height, NAVE + 1);
 
+  // The altar, the lamps and the window frames keep to the light in here too.
+  const seen = new Set<THREE.Material>();
+  object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) return;
+    if (!seen.has(part.material)) seen.add(shaded(part.material, indoors, outdoors));
+  });
   const stone = (name: 'Flagstone floor' | 'Ashlar wall'): SideStone => ({ map: library.get(name).map!, span: library.span(name) });
-  return { object, windows, solid, stoneOf: ({ facing }) => stone(facing.z > 0.5 ? 'Flagstone floor' : 'Ashlar wall') };
+  return { object, glazier: (width, height) => windowLike({ kind: 'pointed', along: 0, sill: 0, width, height }, 9), windows, solid, stoneOf: ({ facing }) => stone(facing.z > 0.5 ? 'Flagstone floor' : 'Ashlar wall') };
 }

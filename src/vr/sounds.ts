@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { effect, rateOf } from '../sounds/effects';
 import { DRAINS } from './clouds';
-import { blast, crack, CRACKLE_RATE, pouring, shotAway, tread } from './crackle';
+import { aww, blast, crack, CRACKLE_RATE, fizz, found, oof, pop, pouring, round, spinUp, thump, tread, twinkle } from './crackle';
+import { SPINS } from './foes';
 import { METRES_PER_UNIT } from '../scale';
 
-export type Sound = 'thunder' | 'pouring' | 'crack' | 'blast' | 'shotAway' | 'tread';
+export type Sound = 'thunder' | 'pouring' | 'crack' | 'blast' | 'tread' | 'thump' | 'spinUp' | 'round' | 'fizz' | 'found' | 'pop' | 'twinkle' | 'oof 0' | 'oof 1' | 'oof 2' | 'aww 0' | 'aww 1' | 'aww 2';
 
 export function createSounds() {
   let audio: AudioContext | undefined;
@@ -19,12 +20,16 @@ export function createSounds() {
       if (out) return;
       out = new DynamicsCompressorNode(audio);
       out.connect(audio.destination);
-      const made: Record<Sound, Float32Array> = { thunder: effect('thunder', 0), pouring: pouring(DRAINS + 0.3), crack: crack(), blast: blast(), shotAway: shotAway(), tread: tread() };
+      const made: Record<Sound, Float32Array> = { thunder: effect('thunder', 0), pouring: pouring(DRAINS + 0.3), crack: crack(), blast: blast(), tread: tread(), thump: thump(), spinUp: spinUp(SPINS + 0.2), round: round(), fizz: fizz(), found: found(), 'oof 0': oof(0), 'oof 1': oof(1), 'oof 2': oof(2), 'aww 0': aww(0), 'aww 1': aww(1), 'aww 2': aww(2), pop: pop(), twinkle: twinkle() };
       for (const [name, samples] of Object.entries(made) as [Sound, Float32Array][]) {
         const buffer = audio.createBuffer(1, samples.length, name === 'thunder' ? rateOf('thunder') : CRACKLE_RATE);
         buffer.getChannelData(0).set(samples);
         sounds.set(name, buffer);
       }
+    },
+    /** Stops them where they are, or lets them go on. */
+    hush(isHushed: boolean) {
+      void (isHushed ? audio?.suspend() : audio?.resume());
     },
     /** Where the player's head is, each picture. */
     listen(head: THREE.Object3D) {
@@ -44,6 +49,22 @@ export function createSounds() {
       const source = new AudioBufferSourceNode(audio, { buffer, playbackRate });
       source.connect(new StereoPannerNode(audio, { pan })).connect(new GainNode(audio, { gain })).connect(out);
       source.start();
+    },
+    /** One that goes on and on, silent until it is told how loud to be and where. */
+    goingOn(name: Sound) {
+      let own: { gain: GainNode; pan: StereoPannerNode } | undefined;
+      return (loud: number, at: THREE.Vector3) => {
+        const buffer = sounds.get(name);
+        if (!audio || !out || !buffer) return;
+        if (!own) {
+          own = { gain: new GainNode(audio, { gain: 0 }), pan: new StereoPannerNode(audio) };
+          const source = new AudioBufferSourceNode(audio, { buffer, loop: true });
+          source.connect(own.pan).connect(own.gain).connect(out);
+          source.start();
+        }
+        own.gain.gain.setTargetAtTime(loud, audio.currentTime, 0.04);
+        if (loud) own.pan.pan.setTargetAtTime(0.85 * beside.subVectors(at, ear).normalize().dot(right), audio.currentTime, 0.04);
+      };
     },
   };
 }

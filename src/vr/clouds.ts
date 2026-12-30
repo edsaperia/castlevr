@@ -19,12 +19,12 @@ export const CLOUD_RADIUS = 1;
 /** Seconds that it takes to draw the lightning out of a cloud. */
 export const DRAINS = 1.3;
 /** Seconds: from one cloud to the next, how long one stays, how long it takes to come or fade, and to puff away. */
-const NEXT = [2, 6] as const;
-const STAYS = [25, 45] as const;
+const NEXT = [1.5, 4] as const;
+const STAYS = [30, 50] as const;
 const COMES = 2.5;
 const PUFFS = 0.9;
 /** How far round from a cloud a hand can point, and still mean it. */
-const POINTED_WITHIN = Math.PI / 9;
+const POINTED_WITHIN = Math.PI / 13;
 /** They keep this far apart. */
 const APART = 4;
 
@@ -59,7 +59,9 @@ export function createClouds(rng: Rng, placeOne: () => Spot | undefined) {
   }
   return {
     clouds: clouds as readonly Cloud[],
-    pass(seconds: number) {
+    /** `isLost` says which are too far off to be of use, so that others can come. */
+    pass(seconds: number, isLost: (at: Spot) => boolean = () => false) {
+      for (const cloud of clouds) if (cloud.state === 'here' && isLost(cloud.at)) cloud.state = 'leaving';
       next -= seconds;
       if (next <= 0) come();
       for (const cloud of clouds) passOn(cloud, seconds);
