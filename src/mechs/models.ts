@@ -39,9 +39,10 @@ function paintOf(pattern: Uint8Array, which: number, paints: readonly number[]):
 function materialOf(paint: THREE.Texture): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
   const sky = { value: 0.3 };
-  material.userData.sky = sky;
+  const worn = { value: paint };
+  Object.assign(material.userData, { sky, worn, own: paint });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.paint = { value: paint };
+    shader.uniforms.paint = worn;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 tone;\nattribute float sort;\nattribute vec2 laid;\nvarying vec3 vTone;\nvarying float vSort;\nvarying vec2 vLaid;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTone = tone * tone;\nvSort = sort;\nvLaid = laid;');
@@ -55,11 +56,22 @@ function materialOf(paint: THREE.Texture): THREE.MeshLambertMaterial {
   return shaded(material, sky);
 }
 
+export interface MechPaint { /** Digital, fleck, splinter, woodland or hazard, by number. */ pattern: number; colours: readonly number[] }
+let patterns: Uint8Array | undefined;
+const painted = new Map<MechPaint, THREE.DataTexture>();
+/** Paints a mech as its faction does, or as it came for `undefined`. */
+export function wear(mesh: THREE.Mesh, paint: MechPaint | undefined): void {
+  const { worn, own } = (mesh.material as THREE.Material).userData as { worn: { value: THREE.Texture }; own: THREE.Texture };
+  if (paint && patterns && !painted.has(paint)) painted.set(paint, paintOf(patterns, paint.pattern, paint.colours));
+  worn.value = (paint && painted.get(paint)) ?? own;
+}
+
 export async function loadMechs(): Promise<MechModel[]> {
   const buffer = await (await fetch(file)).arrayBuffer();
   const start = new DataView(buffer).getUint32(0, true);
-  const { patterns, mechs } = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, start - 4))) as { patterns: number; mechs: Baked[] };
-  const pattern = new Uint8Array(buffer, start + patterns, (SIZE * SIZE * 5) / 4);
+  const { patterns: from, mechs } = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, start - 4))) as { patterns: number; mechs: Baked[] };
+  const pattern = new Uint8Array(buffer, start + from, (SIZE * SIZE * 5) / 4);
+  patterns = pattern;
   return mechs.map((baked) => {
     const { corners } = baked;
     const geometry = new THREE.BufferGeometry();

@@ -38,6 +38,18 @@ export function shaded<T extends THREE.Material>(material: T, sky?: { value: num
   return material;
 }
 
+const stones = new WeakMap<MaterialLibrary, Map<MaterialName, THREE.MeshLambertMaterial>>();
+/** One of the castle's materials, as the simplest light shows it: the same one each time. */
+export function stoneMaterial(library: MaterialLibrary, name: MaterialName): THREE.MeshLambertMaterial {
+  const mine = stones.get(library) ?? new Map<MaterialName, THREE.MeshLambertMaterial>();
+  stones.set(library, mine);
+  if (!mine.has(name)) {
+    const { map, normalMap } = library.get(name);
+    mine.set(name, shaded(new THREE.MeshLambertMaterial({ map, normalMap })));
+  }
+  return mine.get(name)!;
+}
+
 const INDOORS = 0.08;
 /** A big room is drawn in blocks this wide, in metres, so that what is behind the player or a wall can be left out. */
 const BLOCK = 24;
@@ -48,7 +60,7 @@ export class Mason {
   /** All that throws a shadow, by its corners alone. */
   private readonly casters: THREE.BufferGeometry[] = [];
 
-  constructor(private readonly library: MaterialLibrary) {}
+  constructor(private readonly library: Pick<MaterialLibrary, 'span'>, private readonly block = BLOCK) {}
 
   add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: number | ((y: number) => number) = 0, castsShadow = true): void {
     const laid = projectUVs(geometry.scale(metres(1), metres(1), metres(1)), this.library.span(name));
@@ -60,12 +72,12 @@ export class Mason {
     const shade = new Uint8Array(count * 4);
     for (let k = 0; k < count; k++) {
       const share = typeof sky === 'number' ? sky : sky(laid.attributes.position.getY(k) / metres(1));
-      shade.set([...tint, Math.max(INDOORS, share)].map((v) => Math.round(v * 255)), k * 4);
+      shade.set([...tint, Math.max(INDOORS, share)].map((v) => Math.round(Math.min(1, v) * 255)), k * 4);
     }
     laid.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true));
     laid.computeBoundingBox();
     const { min, max } = laid.boundingBox!;
-    const block = [min.x + max.x, min.z + max.z].map((v) => Math.floor(v / 2 / metres(BLOCK) + 0.25)).join(' ');
+    const block = [min.x + max.x, min.z + max.z].map((v) => Math.floor(v / 2 / metres(this.block) + 0.25)).join(' ');
     const key = `${room}|${name}|${block}`;
     const lot = this.lots.get(key);
     if (lot) lot.push(laid);
@@ -77,15 +89,14 @@ export class Mason {
     return weld(mergeGeometries([...this.casters, ...others]));
   }
 
-  build(): THREE.Mesh[] {
-    const materials = new Map<string, THREE.MeshLambertMaterial>();
-    return [...this.lots].map(([key, lot]) => {
-      const name = key.split('|')[1] as MaterialName;
-      if (!materials.has(name)) {
-        const { map, normalMap } = this.library.get(name);
-        materials.set(name, shaded(new THREE.MeshLambertMaterial({ map, normalMap })));
-      }
-      const mesh = new THREE.Mesh(weld(mergeGeometries(lot)), materials.get(name));
+  /** The shapes, by `room|material|block`. */
+  shapes(): [key: string, shape: THREE.BufferGeometry][] {
+    return [...this.lots].map(([key, lot]) => [key, weld(mergeGeometries(lot))]);
+  }
+
+  build(library: MaterialLibrary): THREE.Mesh[] {
+    return this.shapes().map(([key, shape]) => {
+      const mesh = new THREE.Mesh(shape, stoneMaterial(library, key.split('|')[1] as MaterialName));
       mesh.name = key;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;

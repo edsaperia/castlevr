@@ -1,0 +1,274 @@
+// The endless bridge as it is played: it has sections made ahead of the player on another thread, sends them to the graphics chip a
+// little at a time, lets them rise out of the clouds, and forgets those far behind.
+import * as THREE from 'three';
+import type { MaterialLibrary, MaterialName } from '../materials/library';
+import type { Place } from '../maze/walking';
+import { shaded, stoneMaterial } from '../maze/stone';
+import { cloudsBelow, waterMaterial, type SkyUniforms } from '../maze/waters';
+import { flowerMaterial } from '../props/flowerMaterial';
+import { createRng } from '../rng';
+import { metres } from '../scale';
+import { deriveSeed } from '../materials/noise';
+import type { FireSpot, LampSite } from '../vr/lamps';
+import type { Loot, Piece } from '../vr/loot';
+import { factionOf } from './factions';
+import type { Lot, Made, Spans } from './make';
+import type { Order } from './section';
+import { AHEAD, BEHIND, fitWidth, LENGTH, STRETCH } from './settings';
+import { createBridgeWorld, DEEP, numberAt, START, startOf, widthOf } from './world';
+
+const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
+/** How deep the clouds are under it, in metres. */
+const CLOUDS_AT = -62;
+/** From how deep a section rises, and in how many seconds. */
+const RISES = { from: -70, for: 5 };
+/** The most that goes to the graphics chip for one picture, in bytes. */
+const SLICE = 220_000;
+/** Small carving is left out beyond this, in metres. */
+const FINE_WITHIN = 70;
+/** As on the walls of the castle. */
+const REACH = metres(17);
+
+interface Shown { group: THREE.Group; fine: THREE.Mesh[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
+
+export type Bridge = ReturnType<typeof createBridge>;
+
+export function createBridge(library: MaterialLibrary, kinds: number) {
+  const object = new THREE.Group();
+  object.name = 'endless bridge';
+  /** What throws its shadows: seen only while those are drawn. */
+  const casters = new THREE.Group();
+  const casterMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const uniforms: SkyUniforms = { time: { value: 0 }, horizon: { value: new THREE.Color() }, light: { value: 1 } };
+  const water = Object.assign(waterMaterial(uniforms), { side: THREE.DoubleSide });
+  const flowers = shaded(flowerMaterial('summer'), { value: 1 });
+  const sea = cloudsBelow(uniforms);
+  sea.position.y = metres(CLOUDS_AT);
+  sea.renderOrder = 0.5;
+  sea.frustumCulled = false;
+  object.add(sea);
+  const spans: Spans = Object.fromEntries(NAMES.map((name) => [name, library.span(name)]));
+  const materialOf = (name: Lot['name']) => (name === 'Water' ? water : name === 'Flowers' ? flowers : stoneMaterial(library, name));
+  // One speck of everything goes through the graphics chip before anybody plays, for its shaders and pictures to be there.
+  const speck = new THREE.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) speck.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(3 * size), size));
+  speck.setAttribute('shade', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+  const warmth = new THREE.Group();
+  for (const name of [...NAMES, 'Water', 'Flowers'] as const) {
+    const mesh = new THREE.Mesh(speck, materialOf(name));
+    mesh.receiveShadow = name !== 'Water';
+    mesh.frustumCulled = false;
+    warmth.add(mesh);
+  }
+
+  const bridge = createBridgeWorld();
+  const shown = new Map<number, Shown>();
+  let worker: Worker | undefined;
+  /** Tells what was asked for before everything was built anew from what is wanted now. */
+  let run = 0;
+  let asked: number | undefined;
+  const ready: Made[] = [];
+  let [seed, width] = [1, fitWidth(NaN)];
+  /** The widths that have been settled: a section that stands has been fitted to those beside it. */
+  const widths = new Map<number, number>();
+  const settledWidth = (number: number) => {
+    if (!widths.has(number)) widths.set(number, widthOf(seed, number, width));
+    return widths.get(number)!;
+  };
+  let from = 0;
+  let farthest = 0;
+  let sites: LampSite[] = [];
+  let fires: FireSpot[] = [];
+
+  function ask(number: number) {
+    if (!worker) {
+      worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<{ made: Made; run: number }>) => {
+        if (data.run !== run) return;
+        asked = undefined;
+        ready.push(data.made);
+      };
+    }
+    asked = number;
+    const order: Order = { seed, number, width: settledWidth(number), before: number ? settledWidth(number - 1) : 0, after: settledWidth(number + 1) };
+    worker.postMessage({ order, spans, run });
+  }
+  const geometryOf = ({ attributes, index }: Lot) => {
+    const shape = new THREE.BufferGeometry();
+    for (const { name, array, size, normalized } of attributes) shape.setAttribute(name, new THREE.BufferAttribute(array, size, normalized));
+    return shape.setIndex(new THREE.BufferAttribute(index, 1));
+  };
+  function show(made: Made) {
+    const group = new THREE.Group();
+    group.position.set(0, metres(RISES.from), metres(startOf(made.number)));
+    const fine: THREE.Mesh[] = [];
+    const waiting = made.lots.map((lot) => {
+      const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name));
+      mesh.name = `${made.number} ${lot.name}`;
+      mesh.receiveShadow = lot.name !== 'Water';
+      mesh.matrixAutoUpdate = false;
+      if (lot.isFine) fine.push(mesh);
+      return mesh;
+    });
+    const shadow = new THREE.Mesh(geometryOf(made.shadow), casterMaterial);
+    shadow.castShadow = true;
+    shadow.position.z = metres(startOf(made.number));
+    const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y, z + startOf(made.number)).multiplyScalar(metres(1)), size }));
+    shown.set(made.number, {
+      group, fine, shadow, waiting, fresh: [], age: 0, fires: own,
+      sites: own.map(({ at, size }) => ({ at: at.clone().setY(at.y + metres(0.15)), strength: 0.9 + size * 5, reach: REACH })),
+    });
+    object.add(group);
+    // It can be stood on as soon as it is there: it is far off yet.
+    bridge.add(made);
+    relight();
+  }
+  function relight() {
+    sites = [...shown.values()].flatMap((one) => one.sites);
+    fires = [...shown.values()].flatMap((one) => one.fires);
+  }
+  function drop(number: number) {
+    const one = shown.get(number);
+    if (!one) return;
+    shown.delete(number);
+    for (const mesh of [...one.group.children, ...one.waiting, one.shadow] as THREE.Mesh[]) mesh.geometry.dispose();
+    one.group.removeFromParent();
+    one.shadow.removeFromParent();
+    bridge.remove(number);
+    relight();
+  }
+  /** The next that is missing, those ahead first, or nothing. */
+  const missing = (here: number) => {
+    const wanted = [...Array.from({ length: AHEAD + 1 }, (_, k) => here + k), ...Array.from({ length: BEHIND }, (_, k) => here - 1 - k)].filter((number) => number >= 0);
+    return wanted.find((number) => !shown.has(number) && !ready.some((made) => made.number === number));
+  };
+
+  // ---------------------------------------------------------------- treasures: the same ones in the same places, but for those taken
+  const taken = new Set<string>();
+  let lying: { key: string; piece: Piece }[] = [];
+  let lyingFor = '';
+  const loot: Loot = {
+    get pieces() { return lying.map(({ piece }) => piece); },
+    found: () => taken.size,
+    pass(seconds, player) {
+      const key = [...bridge.standing.keys()].join();
+      if (key !== lyingFor) {
+        lyingFor = key;
+        const before = new Map(lying.map((one) => [one.key, one]));
+        lying = [...bridge.standing].flatMap(([number, { treasures }]) => treasures.map((at, k) => ({ key: `${number} ${k}`, at })))
+          .filter((one) => !taken.has(one.key))
+          .map(({ key: own, at }) => before.get(own) ?? { key: own, piece: { kind: Math.floor(createRng(deriveSeed(seed, `kind ${own}`))() * kinds), at, age: 0 } });
+      }
+      for (const { piece } of lying) piece.age += seconds;
+      const k = lying.findIndex(({ piece: { at } }) => Math.hypot(at.x - player.x, at.z - player.z) < 1.4 && Math.abs(at.y - player.y) < 1.5);
+      if (k < 0) return undefined;
+      taken.add(lying[k].key);
+      return lying.splice(k, 1)[0].piece;
+    },
+  };
+
+  bridge.world.tallest = ({ z }) => 1.4 + 0.3 * Math.max(0, numberAt(z)) / 2;
+  let floorsFor = '';
+  let floors: Place[] = [];
+
+  return {
+    object, casters, warmth, loot,
+    world: bridge.world,
+    walkOff: bridge.walkOff,
+    lands: bridge.lands,
+    safeBy: bridge.safeBy,
+    entryOf: bridge.entryOf,
+    sites: () => sites,
+    fires: () => fires,
+    /** Everywhere that a cloud may gather over. */
+    floors(): readonly Place[] {
+      const key = [...bridge.standing.keys()].join();
+      if (key !== floorsFor) {
+        floorsFor = key;
+        floors = bridge.world.spots.filter(({ size, next }) => size > -2 && next.length > 3);
+      }
+      return floors;
+    },
+    factionAt: ({ z }: Place) => factionOf(seed, numberAt(z)),
+    /** Which section somebody is on, how far they have come, in metres, and how far they ever got this time. */
+    numberAt: ({ z }: Place) => Math.max(0, numberAt(z)),
+    farOf: ({ z }: Place) => Math.max(0, Math.round(START - z)),
+    farthest: () => farthest,
+    seed: () => seed,
+    width: () => width,
+    isGate: (number: number) => number > 0 && number % STRETCH === 0,
+    /** Starts it all over: from a new seed, or as wide as is wanted now, at whichever section. */
+    begin(options: { seed?: number; width?: number; number?: number }) {
+      if (options.seed !== undefined && options.seed !== seed) {
+        seed = options.seed;
+        taken.clear();
+        farthest = 0;
+      }
+      if (options.width !== undefined) width = fitWidth(options.width);
+      from = options.number ?? 0;
+      run++;
+      asked = undefined;
+      ready.length = 0;
+      widths.clear();
+      lying = [];
+      lyingFor = '';
+      for (const number of [...shown.keys()]) drop(number);
+    },
+    /** Whether enough of it stands to walk on. */
+    isReady: () => [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
+    /** Builds and drops, for a player who is here, or who is about to be. It gives the sections that are gone. */
+    keep(here: number): boolean {
+      let isGone = false;
+      for (const number of [...shown.keys()]) {
+        // One more is kept than is asked for, or walking to and fro over a border would have them built again and again.
+        if (number >= here - BEHIND - 1 && number <= here + AHEAD + 1) continue;
+        drop(number);
+        isGone = true;
+      }
+      const next = missing(here);
+      if (next !== undefined && asked === undefined) ask(next);
+      const made = ready.shift();
+      if (made && !shown.has(made.number)) show(made);
+      return isGone;
+    },
+    /** `eye` is where the player looks from, in metres. */
+    draw(seconds: number, passed: number, eye: Place, sky: { horizon: THREE.Color; light: number }) {
+      uniforms.time.value = seconds;
+      uniforms.horizon.value.copy(sky.horizon);
+      uniforms.light.value = sky.light;
+      farthest = Math.max(farthest, Math.round(START - eye.z));
+      sea.position.x = metres(eye.x);
+      sea.position.z = metres(eye.z);
+      // Its pattern is the same again after so far, and small numbers are kept.
+      (sea.material.uniforms.moved.value as THREE.Vector2).set(sea.position.x, sea.position.z);
+      let room = SLICE;
+      for (const [number, one] of shown) {
+        for (const mesh of one.fresh) mesh.frustumCulled = true;
+        one.fresh.length = 0;
+        while (one.waiting.length && room > 0) {
+          const mesh = one.waiting.shift()!;
+          // Drawn once, wherever the player looks, for it to be there when they do.
+          mesh.frustumCulled = false;
+          one.fresh.push(mesh);
+          one.group.add(mesh);
+          room -= Object.values(mesh.geometry.attributes).reduce((sum, { array }) => sum + array.byteLength, mesh.geometry.index!.array.byteLength);
+        }
+        if (one.waiting.length) continue;
+        if (one.age < RISES.for) {
+          one.age += passed;
+          const left = 1 - Math.min(1, one.age / RISES.for);
+          one.group.position.y = metres(RISES.from) * left ** 3;
+          if (!left) casters.add(one.shadow);
+        }
+        const middle = startOf(number) - LENGTH / 2;
+        const isNear = Math.abs(middle - eye.z) < FINE_WITHIN + LENGTH / 2;
+        for (const mesh of one.fine) mesh.visible = isNear || !mesh.frustumCulled;
+      }
+    },
+    /** Has everything risen at once, for those who have not seen it yet. */
+    settle() { for (const one of shown.values()) one.age = Math.max(one.age, RISES.for - 0.01); },
+    /** Whether a section stands, with nothing left to come. */
+    standing: () => [...shown].map(([number, { age }]) => ({ number, isUp: age >= RISES.for })),
+    deep: DEEP,
+  };
+}

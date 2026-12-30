@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import { metres } from '../scale';
 
-const [WIDE, HIGH] = [1.5, 0.96];
+const [WIDE, HIGH] = [1.5, 1.42];
 const PIXELS = 640;
 /** How far off it hangs, in metres. */
 const FAR = 1.7;
 /** Where its buttons are: their middles from the top, and their size, as shares of its width. */
-const BUTTONS = [0.29, 0.46];
+const BUTTONS = [0.27, 0.43, 0.59, 0.75];
 const [BUTTON_WIDE, BUTTON_HIGH] = [0.76, 0.135];
 /** Those of a gamepad that pause: A or X, and B or Y. */
 const PAUSES = [4, 5];
@@ -71,7 +71,7 @@ export function createMenu(choices: readonly MenuChoice[], note: () => string) {
     });
     pen.fillStyle = '#9aa6bd';
     pen.font = '24px Georgia, serif';
-    pen.fillText(note(), width / 2, height - 32);
+    pen.fillText(note(), width / 2, height - 36, width - 48);
     picture.needsUpdate = true;
   }
 

@@ -1,5 +1,5 @@
 // Where clouds gather: low, over places that can be walked to, and most of all where the player has not taken any yet. In metres.
-import type { Place } from '../maze/space';
+import type { Place } from '../maze/walking';
 import type { Rng } from '../rng';
 
 /** An area is as wide as a cell of the labyrinth, and as high as two storeys. */
@@ -23,7 +23,11 @@ const TRIES = 40;
 
 const flat = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function createHaunts(rng: Rng, floors: readonly Place[], isBlocked: (x: number, y: number, z: number, room: number) => boolean) {
+/** `floors` may change from one time to the next. `ahead` is for where they only gather before the player, who goes towards -z, and
+ * where none ever come back. */
+export function createHaunts(rng: Rng, floors: readonly Place[] | (() => readonly Place[]), isBlocked: (x: number, y: number, z: number, room: number) => boolean, ahead = -Infinity) {
+  const floorsNow = typeof floors === 'function' ? floors : () => floors;
+  const isOneWay = ahead > -Infinity;
   /** What is left in those areas where any was taken, and the seconds until the next comes back. */
   const spent = new Map<string, { left: number; wait: number }>();
   const areaOf = ({ x, y, z }: Place) => `${Math.round(x / AREA)} ${Math.floor((y + 0.5) / AREA)} ${Math.round(z / AREA)}`;
@@ -32,9 +36,12 @@ export function createHaunts(rng: Rng, floors: readonly Place[], isBlocked: (x: 
     leftIn,
     /** A place for another, `clouds` being where the others are, or none. */
     placeOne(player: Place, clouds: readonly Place[]): Place | undefined {
+      const all = floorsNow();
+      if (!all.length) return undefined;
       for (let tries = 0; tries < TRIES; tries++) {
-        const floor = floors[Math.floor(rng() * floors.length)];
+        const floor = all[Math.floor(rng() * all.length)];
         const far = flat(floor, player);
+        if (isOneWay && floor.z > player.z - ahead) continue;
         if (far < NEAREST || far > FARTHEST || Math.abs(floor.y + 1.6 - player.y) > STOREYS) continue;
         // More of them near by than far off, though there is more floor far off.
         if (rng() > NEAREST * 2.5 / far) continue;
@@ -52,6 +59,7 @@ export function createHaunts(rng: Rng, floors: readonly Place[], isBlocked: (x: 
       spent.set(areaOf(at), { left: Math.max(0, leftIn(at) - 1), wait: COMES_BACK });
     },
     pass(seconds: number) {
+      if (isOneWay) return;
       for (const area of spent.values()) {
         if (area.left >= SPENT) continue;
         area.wait -= seconds;

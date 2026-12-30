@@ -79,6 +79,10 @@ export interface Storm {
   /** Moves everything on. `daylight` is how bright it is in here, from 0 to 1, and `unit` how long Three.js takes a grid unit to be. */
   draw(seconds: number, daylight: number, unit: number): void;
   clouds: readonly Cloud[];
+  /** Puts a cloud somewhere, in metres. */
+  put(at: Spot): void;
+  /** Sends all clouds away. */
+  clear(): void;
   /** While it is still, the hands do nothing to it. */
   hold(still: boolean): void;
   /** Shakes both hands, as the player is hit. */
@@ -301,6 +305,8 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     object,
     clouds: sky.clouds,
     power: powerNow,
+    put: sky.put,
+    clear: sky.clear,
     hold(still: boolean) { isStill = still; },
     shake() { for (const hand of hands) buzz(hand, 0.9, 250); },
     arm(pointer) {

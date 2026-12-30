@@ -33,6 +33,8 @@ export function createSight(meshes: readonly { name: string; visible: boolean }[
   let before = '';
   return {
     isTrue,
+    /** Works all of it out again the next time, for somebody has shown or hidden things meanwhile. */
+    forget() { before = ''; },
     look({ x, y, z }: Place) {
       if (!isTrue) return;
       const areas = new Set<string>();

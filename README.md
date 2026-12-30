@@ -8,7 +8,7 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
   Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
   where you aim, and each bolt that you hold is a thin arc between them.
-- **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off.
+- **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the endless bridge.
 
 Clouds gather low, and most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 
@@ -18,7 +18,21 @@ Mechs come for you, three at the most. They start out of your sight and keep the
 kinds have miniguns, which take a while to spin up and turn slowly. One bolt breaks one up. Being hit shows red and hurts nothing but
 your pride. Friendly ones do all the same with hearts, and the red is pink. A bolt makes them fall to bits in a giggle.
 
+A bolt also sets free the lightning in a mech, as one to three clouds: more from the big ones.
+
 A day and a night pass in three minutes.
+
+## The endless bridge
+
+A bridge on arches over an endless sea of clouds, that goes on for as long as you do: gardens, copses, hedge mazes, cloisters, rotundas,
+ruins, ponds, lakes that spill over the sides, and narrow bridges over nothing. It is made from a seed as you walk. Clouds and mechs come
+only from the front, so keep moving. Every 360 m a gate leads into the land of another mech faction, and the mechs get bigger. Mind the gaps in the parapet:
+whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
+
+The pause also sets its width, from 36 to 108 m. For any other from 24 to 120 m, or to see the same bridge again, open
+`https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once.
+
+What comes next is in [BACKLOG.md](BACKLOG.md).
 
 ## Working on it
 
@@ -30,8 +44,12 @@ A day and a night pass in three minutes.
 Every push to `main` is tested and goes live in a minute or two.
 
 `src/maze/` is the labyrinth. It is one map, drawn by hand as a few small plans in letters (`plan.ts`): change a letter and the rooms,
-walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` where one can stand, walk and see, and `build.ts`
+walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` where one can stand, walk and see (by the rules of `walking.ts`, which the bridge shares), and `build.ts`
 draws it.
+
+`src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
+gates are and how many sections stand at once. `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
+`world.ts` has them walked on, `factions.ts` says whose land it is, and `bridge.ts` draws it.
 
 `src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
 (`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,

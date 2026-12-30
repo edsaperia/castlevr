@@ -16,7 +16,8 @@ const DECAY = 1.6;
 const SEEN = metres(60);
 const [CORE, HALO] = [new THREE.Color(1, 0.78, 0.4), new THREE.Color(1, 0.42, 0.12)];
 
-export function createLamps(sites: readonly LampSite[], fires: readonly FireSpot[], glows: Glows) {
+export function createLamps(firstSites: readonly LampSite[], firstFires: readonly FireSpot[], glows: Glows) {
+  let [sites, fires] = [firstSites, firstFires];
   const object = new THREE.Group();
   const lamps = Array.from({ length: LAMPS }, () => {
     const light = new THREE.PointLight(0xffa860, 0, 1, DECAY);
@@ -32,6 +33,8 @@ export function createLamps(sites: readonly LampSite[], fires: readonly FireSpot
   const up = new THREE.Vector3();
   return {
     object,
+    /** Goes about among others from now on. */
+    enter(others: readonly LampSite[], flames: readonly FireSpot[]) { [sites, fires] = [others, flames]; },
     /** `unit` is how long Three.js takes a grid unit to be. */
     draw(passed: number, seconds: number, eye: THREE.Vector3, unit: number) {
       sinceChosen += passed;

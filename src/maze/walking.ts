@@ -1,0 +1,227 @@
+// Where one can stand, walk, see and shoot among solid things, whatever they are and however they come and go. In metres.
+import type { Solid } from './solid';
+
+export interface Place { x: number; y: number; z: number }
+/** Whatever is over or under one place, and as far as this round it. */
+export const MARGIN = 1.6;
+/** Finds it. */
+export type Near = (x: number, z: number) => readonly Solid[];
+
+function topOf(solid: Solid, x: number, z: number): number {
+  const { x0, x1, y0, y1, z0, z1, rises } = solid;
+  if (!rises) return y1;
+  const part = rises === 'e' ? (x - x0) / (x1 - x0) : rises === 'w' ? (x1 - x) / (x1 - x0) : rises === 's' ? (z - z0) / (z1 - z0) : (z1 - z) / (z1 - z0);
+  return y0 + (y1 - y0) * Math.min(1, Math.max(0, part));
+}
+const bottomOf = (solid: Solid, top: number) => (solid.rises ? (solid.thick ? top - solid.thick : solid.y0) : solid.y0);
+
+/** The highest that a foot is lifted at once. */
+const STEP = 0.6;
+
+export function createWalking(near: Near) {
+  /** What is under this place, within a step of `y`. */
+  function footing(x: number, z: number, y: number): number | undefined {
+    let best: number | undefined;
+    for (const solid of near(x, z)) {
+      if (x < solid.x0 || x > solid.x1 || z < solid.z0 || z > solid.z1) continue;
+      const top = topOf(solid, x, z);
+      if (Math.abs(top - y) <= STEP && (best === undefined || top > best)) best = top;
+    }
+    return best;
+  }
+  /** Whether a body so broad, from its knees to its head, would be in something. */
+  function isBlocked(x: number, z: number, y: number, room: number, tall: number): boolean {
+    for (const solid of near(x, z)) {
+      if (x + room <= solid.x0 || x - room >= solid.x1 || z + room <= solid.z0 || z - room >= solid.z1) continue;
+      const top = topOf(solid, x, z);
+      if (top > y + STEP + 0.05 && bottomOf(solid, top) < y + tall) return true;
+    }
+    return false;
+  }
+
+  /** The height that somebody at about `y` stands at here, or nothing where they cannot. They keep `room` from edges and walls. */
+  function standAt(x: number, z: number, y: number, room = 0.35, tall = 1.75): number | undefined {
+    const at = footing(x, z, y);
+    if (at === undefined || isBlocked(x, z, at, room, tall)) return undefined;
+    const edge = Math.min(room, 1.5);
+    // A slope falls away under a broad foot.
+    for (const [a, b] of [[edge, 0], [-edge, 0], [0, edge], [0, -edge]]) if (footing(x + a, z + b, at) === undefined && footing(x + a, z + b, at + Math.sign(a + b) * edge * 0.6) === undefined && footing(x + a, z + b, at - Math.sign(a + b) * edge * 0.6) === undefined) return undefined;
+    return at;
+  }
+
+  /** Takes a step, or as much of it as there is room for, sliding along what is in the way. */
+  function walkBy(from: Place, step: { x: number; z: number }): Place {
+    // In short pieces, so that nobody gets through a wall however far they go at once.
+    const pieces = Math.max(1, Math.ceil(Math.hypot(step.x, step.z) / 0.2));
+    let here = from;
+    for (let k = 0; k < pieces; k++) {
+      const [a, b] = [step.x / pieces, step.z / pieces];
+      const next = [[a, b], [a, 0], [0, b]].flatMap(([p, q]) => {
+        if (!p && !q) return [];
+        const y = standAt(here.x + p, here.z + q, here.y);
+        return y === undefined ? [] : [{ x: here.x + p, y, z: here.z + q }];
+      })[0];
+      if (!next) break;
+      here = next;
+    }
+    return here;
+  }
+
+  /** Whether a small thing in the air here would be in something. */
+  function isSolid(x: number, y: number, z: number, room = 0): boolean {
+    for (const solid of near(x, z)) {
+      if (x + room <= solid.x0 || x - room >= solid.x1 || z + room <= solid.z0 || z - room >= solid.z1) continue;
+      const top = topOf(solid, x, z);
+      if (y - room < top && y + room > bottomOf(solid, top)) return true;
+    }
+    return false;
+  }
+
+  /** Whether nothing is between two places. */
+  function canSee(from: Place, to: Place): boolean {
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / 0.3);
+    for (let k = 1; k < steps; k++) {
+      const part = k / steps;
+      if (isSolid(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, from.z + (to.z - from.z) * part)) return false;
+    }
+    return true;
+  }
+
+  /** How far a straight bolt goes, and the way that what it strikes there faces. */
+  function strikes(from: Place, way: Place, most = 140): { far: number; facing: Place } | undefined {
+    const STRIDE = 0.12;
+    let before: Place = from;
+    for (let far = STRIDE; far < most; far += STRIDE) {
+      const at = { x: from.x + way.x * far, y: from.y + way.y * far, z: from.z + way.z * far };
+      if (isSolid(at.x, at.y, at.z)) {
+        // Whichever way it can still go on by itself is not the one that it is stopped in.
+        const facing = isSolid(before.x, at.y, before.z) ? { x: 0, y: -Math.sign(way.y), z: 0 }
+          : isSolid(at.x, before.y, before.z) ? { x: -Math.sign(way.x), y: 0, z: 0 } : { x: 0, y: 0, z: -Math.sign(way.z) };
+        return { far: far - STRIDE / 2, facing };
+      }
+      before = at;
+    }
+    return undefined;
+  }
+
+  /** As `walkBy`, but over an edge too, if nothing stands at it: then whoever walks there is `falling`. */
+  function walkOff(from: Place, step: { x: number; z: number }): { place: Place; falling: boolean } {
+    const pieces = Math.max(1, Math.ceil(Math.hypot(step.x, step.z) / 0.2));
+    let here = from;
+    for (let k = 0; k < pieces; k++) {
+      const [a, b] = [step.x / pieces, step.z / pieces];
+      const next = [[a, b], [a, 0], [0, b]].flatMap(([p, q]) => {
+        const [x, z] = [here.x + p, here.z + q];
+        const y = footing(x, z, here.y);
+        return (p || q) && !isBlocked(x, z, y ?? here.y, 0.35, 1.75) ? [{ x, y: y ?? here.y, z }] : [];
+      })[0];
+      if (!next) break;
+      here = next;
+      if (footing(here.x, here.z, here.y) === undefined) return { place: here, falling: true };
+    }
+    return { place: here, falling: false };
+  }
+  /** The height of whatever lies under this place, if anything does. */
+  function groundUnder({ x, y, z }: Place): number | undefined {
+    let best: number | undefined;
+    for (const solid of near(x, z)) {
+      if (x < solid.x0 || x > solid.x1 || z < solid.z0 || z > solid.z1) continue;
+      const top = topOf(solid, x, z);
+      if (top <= y + 0.05 && (best === undefined || top > best)) best = top;
+    }
+    return best;
+  }
+  /** Whether something hangs over this place. */
+  const isCovered = ({ x, y, z }: Place) => near(x, z).some((solid) => x >= solid.x0 && x <= solid.x1 && z >= solid.z0 && z <= solid.z1 && bottomOf(solid, topOf(solid, x, z)) > y);
+  /** The heights that something ends at here. */
+  const topsAt = (x: number, z: number) => new Set(near(x, z).filter((s) => x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1).map((s) => Math.round(topOf(s, x, z) * 100) / 100));
+
+  return { standAt, walkBy, walkOff, groundUnder, isCovered, isSolid, canSee, strikes, topsAt };
+}
+export type Walking = ReturnType<typeof createWalking>;
+
+// ---------------------------------------------------------------- the ways of the mechs, from one spot to the next
+
+export const APART = 1.5;
+/** Sizes of walker, each by half its breadth and its height: a spot lets through all up to one of them. */
+export const SIZES = [{ half: 0.5, tall: 2.3 }, { half: 1.05, tall: 3.4 }, { half: 1.5, tall: 4.3 }] as const;
+export interface Spot extends Place { /** The largest size that has room here, or -1 for the player alone. */ size: number; next: number[] }
+
+
+/** All the spots between two corners of the map, not joined yet. */
+export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [number, number], [z0, z1]: readonly [number, number]): Spot[] {
+  const spots: Spot[] = [];
+  for (let a = Math.ceil(x0 / APART); a * APART <= x1; a++) {
+    for (let b = Math.ceil(z0 / APART); b * APART <= z1; b++) {
+      const [x, z] = [a * APART, b * APART];
+      for (const y of topsAt(x, z)) {
+        const at = standAt(x, z, y);
+        if (at === undefined || Math.abs(at - y) > 0.02) continue;
+        let size = -1;
+        while (size < SIZES.length - 1 && standAt(x, z, y, SIZES[size + 1].half, SIZES[size + 1].tall) !== undefined) size++;
+        spots.push({ x, y, z, size, next: [] });
+      }
+    }
+  }
+  return spots;
+}
+/** Joins each of `mine` to those beside it. `at` gives the numbers of the spots at a place on their net. */
+export function joinSpots({ standAt }: Walking, spots: readonly Spot[], mine: Iterable<number>, at: (a: number, b: number) => readonly number[]): void {
+  for (const k of mine) {
+    const spot = spots[k];
+    const [a, b] = [Math.round(spot.x / APART), Math.round(spot.z / APART)];
+    const beside = (da: number, db: number) => at(a + da, b + db).filter((n) => Math.abs(spot.y - spots[n].y) <= 1.1);
+    spot.next.length = 0;
+    for (const [da, db] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      for (const n of beside(da, db)) {
+        if (standAt((spot.x + spots[n].x) / 2, (spot.z + spots[n].z) / 2, (spot.y + spots[n].y) / 2, 0.3) === undefined) continue;
+        if (da && db && (!beside(da, 0).length || !beside(0, db).length)) continue;
+        spot.next.push(n);
+      }
+    }
+  }
+}
+
+/** A world to walk, shoot and be hunted in. Its spots may change: one that is gone has a `size` of -2. */
+export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | 'strikes'> {
+  readonly spots: readonly Spot[];
+  isUnderSky(at: Place): boolean;
+  /** Whether mechs may come here, for a player who is there. */
+  comesHere(at: Place, player: Place): boolean;
+  /** So wide open that mechs drop in from the sky, and need not come unseen. */
+  isOpen: boolean;
+  /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */
+  tallest?(player: Place): number;
+}
+
+/** The spot nearest to somebody who stands here. */
+export function spotBy(spots: readonly Spot[], { x, y, z }: Place): number {
+  let [best, least] = [-1, Infinity];
+  spots.forEach((spot, k) => {
+    if (spot.size < -1 || Math.abs(spot.y - y) > 1.5) return;
+    const far = Math.hypot(spot.x - x, spot.z - z) + Math.abs(spot.y - y);
+    if (far < least) [best, least] = [k, far];
+  });
+  return best;
+}
+
+/** How many steps every spot is from one of them, for walkers of a size; those further than `most`, or out of reach, are at -1. */
+export function stepsFrom(spots: readonly Spot[], start: number, size: number, most = Infinity): Int16Array {
+  const steps = new Int16Array(spots.length).fill(-1);
+  if (start < 0) return steps;
+  steps[start] = 0;
+  let edge = [start];
+  for (let k = 1; edge.length && k <= most; k++) {
+    const further: number[] = [];
+    for (const from of edge) {
+      for (const n of spots[from].next) {
+        // The player may stand where a large one cannot come.
+        if (steps[n] >= 0 || (spots[n].size < size && k > 3)) continue;
+        steps[n] = k;
+        further.push(n);
+      }
+    }
+    edge = further;
+  }
+  return steps;
+}

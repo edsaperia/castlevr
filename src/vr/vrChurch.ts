@@ -12,8 +12,11 @@ import { bakeSight } from '../maze/bakeSight';
 import { CELL, ROOM, roomAt } from '../maze/plan';
 import { createSight, type Sight } from '../maze/sight';
 import sightData from '../maze/sight.json';
-import { canSee, isSolid, isUnderSky, SPOTS, spotBy, stepsFrom, strikes, walkBy, type Place } from '../maze/space';
+import { isSolid, LABYRINTH, SPOTS, spotBy, stepsFrom, type Place } from '../maze/space';
+import { createBridge, type Bridge } from '../endless/bridge';
+import { fitWidth, WIDTHS } from '../endless/settings';
 import { setInside } from '../maze/stone';
+import { LOOT_THINGS } from '../props/lootThings';
 import { lightThriftily } from '../render/thriftyLights';
 import { createSkyDome, skyward } from '../render/skyDome';
 import { ARM, CHANCEL, NAVE } from './plan';
@@ -49,6 +52,9 @@ export interface VrChurch {
   place: Place;
   /** Puts them somewhere else. */
   goTo(to: Place): void;
+  bridge: Bridge;
+  /** Takes the player to the endless bridge, or back to the castle. */
+  travel(to: 'bridge' | 'castle'): void;
 }
 
 /** The share of the light outside that finds its way in without a direction: little, so that the corners are dark and the sun tells. */
@@ -64,10 +70,16 @@ const SKY_EVERY = 1 / 20;
 /** The same for one who is not in the church, or by it: there are no pools to be seen, only shadows, in metres. */
 const SKY_AWAY = 1 / 6;
 const BY_CHURCH = 12;
+/** What pulls down whoever steps off the bridge, in metres and seconds: less than in life, so that it is gentle. */
+const FALL = { pull: 6, most: 12 };
+/** Seconds that everything takes to fade to the colour of the sky, and back, as the player is taken elsewhere. */
+const VEIL = { out: 0.45, in: 0.8 };
+/** Where the best distance is kept, in this browser alone. */
+const BEST = 'castlevr best';
 /** How far a head may lean from where its feet are, in metres. */
 const LEANS = 0.3;
 
-export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[]): VrChurch {
+export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[], wanted: { width?: number; seed?: number; onBridge?: boolean } = {}): VrChurch {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   lightThriftily();
@@ -100,10 +112,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   // It shrinks to nothing for the eyes, right after the shadows are thrown.
   caster.visible = false;
   const throwShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
+  const bridge = createBridge(library, LOOT_THINGS.length);
+  bridge.casters.visible = false;
+  let isOnBridge = false;
   renderer.shadowMap.render = (...all) => {
-    caster.visible = true;
+    const thrower = isOnBridge ? bridge.casters : caster;
+    thrower.visible = true;
     throwShadows(...all);
-    caster.visible = false;
+    thrower.visible = false;
   };
   const scenery = [...stones, ...maze.object.children as THREE.Mesh[]];
   const sight = createSight(scenery, sightData);
@@ -122,17 +138,28 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
   const glows = createGlows(900);
   const sounds = createSounds();
-  const hunt = createHunt(mechs, glows, sounds, camera);
+  let world = LABYRINTH;
+  // The lightning in a mech comes out of it as clouds: more from the big ones.
+  const hunt = createHunt(mechs, glows, sounds, camera, (foot, height) => {
+    const many = height < 2.2 ? 1 : height < 3 ? 2 : 3;
+    for (let k = 0; k < many; k++) {
+      const angle = Math.random() * 0.8 + (k / many) * 2 * Math.PI;
+      const out = many > 1 ? 1.3 : 0;
+      const high = [3, 2.2, 1.6].find((y) => !world.isSolid(foot.x + out * Math.cos(angle), foot.y + y, foot.z + out * Math.sin(angle), 0.4));
+      if (high) storm.put({ x: foot.x + out * Math.cos(angle), y: foot.y + high + 0.2 * k, z: foot.z + out * Math.sin(angle) });
+    }
+  });
   const hoard = createHoard(glows, sounds, camera, place);
   const eye = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const head = { x: 0, y: 1.6, z: 0 };
   // Clouds gather over whatever can be walked to from the start.
   const steps = stepsFrom(spotBy(place), -1);
-  const haunts = createHaunts(Math.random, SPOTS.filter((_, k) => steps[k] >= 0), isSolid);
-  const storm = createStorm({
-    placeOne: (others) => haunts.placeOne(head, others), taken: haunts.take, isLost: (at) => haunts.isLost(at, head),
-    canSee, strikes, glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
+  const castleHaunts = createHaunts(Math.random, SPOTS.filter((_, k) => steps[k] >= 0), isSolid);
+  let haunts = castleHaunts;
+  const storm: Storm = createStorm({
+    placeOne: (others) => haunts.placeOne(head, others), taken: (at) => haunts.take(at), isLost: (at) => haunts.isLost(at, head),
+    canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
   });
 
   // The church's own lamps give way to the few that go about.
@@ -150,7 +177,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     else sites.push({ at: at.clone().setY(at.y + metres(0.2)), strength: 0.9 + size * 4, reach: metres(17) });
   }
   const lamps = createLamps(sites, fires, glows);
-  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh);
+  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth);
   const flicker = createFlicker(church.object);
 
   const rig = new THREE.Group();
@@ -160,17 +187,61 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   camera.position.y = 1.6;
   rig.add(camera);
   scene.add(rig);
+  // All that the player sees, as they are taken elsewhere.
+  const veil = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false }));
+  veil.renderOrder = 25;
+  veil.frustumCulled = false;
+  camera.add(veil);
 
+  /** How fast they fall, and where from, once they have stepped off the bridge. */
+  let fall: { pace: number; from: Place } | undefined;
+  function sink(step: { x: number; z: number }, seconds: number) {
+    if (!fall) return;
+    fall.pace = Math.min(FALL.most, fall.pace + FALL.pull * seconds);
+    const ground = bridge.lands(place);
+    const low = place.y - fall.pace * seconds;
+    if (ground !== undefined && low <= ground) {
+      place.y = ground;
+      if (fall.pace > 2) sounds.play('tread', 0.5, 1);
+      fall = undefined;
+    } else {
+      place.y = low;
+      // They go on a little the way that they went, unless something is there.
+      const next = { x: place.x + step.x * 0.4, z: place.z + step.z * 0.4 };
+      if (!world.isSolid(next.x, place.y + 0.9, next.z, 0.4)) {
+        rig.position.x += metres(next.x - place.x);
+        rig.position.z += metres(next.z - place.z);
+        Object.assign(place, next);
+      }
+      if (fall.from.y - low > bridge.deep && !trip) {
+        const { from } = fall;
+        travel(() => {}, () => true, () => {
+          fall = undefined;
+          goTo(bridge.safeBy(from) ?? bridge.entryOf(bridge.numberAt(from)));
+          hoard.tell('You fell off the bridge', 'The clouds have put you back');
+        });
+      }
+    }
+    rig.position.y = metres(place.y);
+  }
   /** Walks the player on the way they look, over floors, stairs and bridges. */
   function walk(stick: { x: number; y: number }, seconds: number) {
     camera.getWorldDirection(ahead);
     const step = stepOf(stick, Math.atan2(-ahead.x, -ahead.z), seconds);
     camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
     // They may have walked about their own room too, and their feet go after their head as far as there is room to stand.
-    const here = walkBy({ ...place }, { x: eye.x - place.x, z: eye.z - place.z });
+    if (fall) return sink(step, seconds);
+    const here = world.walkBy({ ...place }, { x: eye.x - place.x, z: eye.z - place.z });
     const [aside, beyond] = [eye.x - here.x, eye.z - here.z];
     const leant = Math.hypot(aside, beyond);
-    const next = step.x || step.z ? walkBy(here, step) : here;
+    let next = here;
+    if (step.x || step.z) {
+      if (isOnBridge) {
+        const { place: gone, falling } = bridge.walkOff(here, step);
+        next = gone;
+        if (falling) fall = { pace: 0, from: { ...here } };
+      } else next = world.walkBy(here, step);
+    }
     // A head goes through no wall, nor out over an edge: the whole place is held back with it.
     const kept = leant > LEANS ? LEANS / leant : 1;
     const isWalking = next !== here;
@@ -191,6 +262,93 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     rig.position.z += z - now.z;
   }
 
+  /** Puts the player somewhere, and turns them to face -z if they are to. */
+  function goTo(to: Place, isForwards = false) {
+    Object.assign(place, { x: to.x, y: to.y, z: to.z });
+    if (isForwards) {
+      camera.getWorldDirection(ahead);
+      turn(-Math.atan2(-ahead.x, -ahead.z));
+    }
+    camera.getWorldPosition(eye);
+    rig.position.x += metres(to.x) - eye.x;
+    rig.position.z += metres(to.z) - eye.z;
+    rig.position.y = metres(to.y);
+    rig.updateMatrixWorld(true);
+  }
+
+  /** On the way to somewhere else: all fades, and comes back once it is ready there. */
+  let trip: { leave(): void; isReady(): boolean; arrive(): void; phase: 'out' | 'away' | 'in' } | undefined;
+  let shade = 0;
+  function travel(leave: () => void, isReady: () => boolean, arrive: () => void) { trip = { leave, isReady, arrive, phase: 'out' }; }
+  function passTrip(seconds: number) {
+    if (trip?.phase === 'out') {
+      shade = Math.min(1, shade + seconds / VEIL.out);
+      if (shade === 1) {
+        trip.leave();
+        trip.phase = 'away';
+      }
+    } else if (trip?.phase === 'away') {
+      if (trip.isReady()) {
+        trip.arrive();
+        trip.phase = 'in';
+      }
+    } else if (trip) {
+      shade = Math.max(0, shade - seconds / VEIL.in);
+      if (!shade) trip = undefined;
+    }
+    veil.visible = shade > 0;
+    veil.material.opacity = shade * shade * (3 - 2 * shade);
+    veil.material.color.copy(horizon).multiplyScalar(0.25 + 0.6 * daylight);
+  }
+
+  let best = 0;
+  try { best = Number(localStorage.getItem(BEST)) || 0; } catch { /* A browser may keep nothing. */ }
+  /** Has everything that knows of a world know of this one. */
+  function settle(onBridge: boolean) {
+    isOnBridge = onBridge;
+    world = onBridge ? bridge.world : LABYRINTH;
+    fall = undefined;
+    maze.object.visible = church.object.visible = !onBridge;
+    bridge.object.visible = onBridge;
+    if (onBridge) hideChurchLights();
+    else {
+      sun.target.position.set(0, 0, metres(-12));
+      sight.forget();
+      lamps.enter(sites, fires);
+    }
+    storm.clear();
+    haunts = onBridge ? createHaunts(Math.random, bridge.floors, world.isSolid, 4) : castleHaunts;
+    hunt.enter(world, onBridge ? bridge.factionAt : undefined);
+    hoard.enter(onBridge ? bridge.loot : castleLoot);
+    glassShown = sunShown = skyShown = -Infinity;
+  }
+  const castleLoot = hoard.loot;
+  let stoodOn = -1;
+  /** To the bridge: a new one unless it is to go on where the player is, only as wide as is wanted now. */
+  function toBridge(width: number | undefined, isSame: boolean) {
+    const number = isSame ? bridge.numberAt(place) : 0;
+    let isAsked = false;
+    travel(() => {
+      if (!isSame) settle(true);
+      bridge.begin({ seed: isSame ? bridge.seed() : wanted.seed ?? Math.floor(Math.random() * 1e5), width, number });
+      isAsked = true;
+    }, () => {
+      if (isAsked) bridge.keep(number);
+      return bridge.isReady();
+    }, () => {
+      settle(true);
+      bridge.settle();
+      stoodOn = number;
+      goTo(bridge.entryOf(number), true);
+      if (!isSame) hoard.tell('The endless bridge', `Land of the ${bridge.factionAt(place).name}`);
+    });
+  }
+  const toCastle = () => travel(() => {}, () => true, () => {
+    settle(false);
+    goTo({ x: 0, y: 0, z: -9 });
+  });
+  let bridgeWidth = bridge.width();
+
   /** What the mechs are like: friendly until the player asks for something else. */
   const MOODS = ['friendly', 'hostile', 'off'] as const;
   let mood: typeof MOODS[number] = 'friendly';
@@ -202,10 +360,15 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     if (isPaused && took.length) {
       const rate = took.length / took.reduce((sum, one) => sum + one, 0);
       const [i, j] = [place.x, place.z].map((v) => Math.round(v / CELL));
-      paused = `${Math.round(rate)} frames a second here (${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j})`;
+      const where = isOnBridge ? `section ${bridge.numberAt(place)}, seed ${bridge.seed()}` : `${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j}`;
+      paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second (${where})`;
     }
     if (isPaused) menu.open(camera);
-    else menu.close();
+    else {
+      menu.close();
+      // Another width has it built anew, from the section that the player is on.
+      if (isOnBridge && !trip && bridgeWidth !== bridge.width()) toBridge(bridgeWidth, true);
+    }
     storm.hold(isPaused);
     sounds.hush(isPaused);
   }
@@ -218,6 +381,19 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
         hunt.befriend(mood === 'friendly');
         if (mood === 'off') hunt.foes.clear();
       },
+    },
+    {
+      says: () => (isOnBridge ? 'Back to the castle' : 'The endless bridge'),
+      choose() {
+        if (trip) return;
+        pause(false);
+        if (isOnBridge) toCastle();
+        else toBridge(bridgeWidth, false);
+      },
+    },
+    {
+      says: () => `Bridge: ${bridgeWidth} m wide`,
+      choose() { bridgeWidth = WIDTHS.find((one) => one > bridgeWidth) ?? WIDTHS[0]; },
     },
   ], () => paused);
   scene.add(menu.object);
@@ -249,11 +425,13 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   /** From elsewhere nobody sees them, and there are many. */
   const hideChurchLights = () => { for (const group of lights.object.children) for (const part of group.children) if (!hasLamp(part)) part.visible = false; };
   function showSky(seconds: number, isBy: boolean) {
+    // In steps, so that the shadows do not swim.
+    if (isOnBridge) sun.target.position.set(0, 0, metres(Math.floor((place.z - 45) / 12) * 12));
     const outside = createSky({ hour, season: 'autumn', weather: 'clear' });
     const { direct } = outside;
     const sky = direct.source === 'sun' ? { ...outside, direct: { ...direct, colour: SUN.colour, strength: direct.strength * SUN.strength } } : outside;
     const strength = eyesUsedTo(sky);
-    if (isBy || seconds - glassShown > 1) {
+    if (!isOnBridge && (isBy || seconds - glassShown > 1)) {
       lights.show(sky);
       glassShown = seconds;
       if (!isBy) hideChurchLights();
@@ -321,6 +499,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   for (const part of scenery) part.frustumCulled = false;
   renderer.render(scene, camera);
   for (const part of scenery) part.frustumCulled = true;
+  bridge.warmth.removeFromParent();
+  bridge.object.visible = veil.visible = false;
 
   renderer.setAnimationLoop((now: number) => {
     const frame = Math.min(Math.max(now / 1000 - before, 0), 0.1);
@@ -334,15 +514,17 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       wantedPause = isWanted;
     }
     const isPaused = menu.isOpen();
+    passTrip(frame);
+    const isAway = isPaused || trip?.phase === 'away' || trip?.phase === 'out';
     const passed = isPaused ? 0 : frame;
     seconds += passed;
     if (renderer.xr.isPresenting) {
-      walk(isPaused ? { x: 0, y: 0 } : stickOf('left'), frame);
-      const side = turnOf(stickOf('right').x, isPaused ? 0 : frame);
+      walk(isAway && !fall ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
+      const side = turnOf(stickOf('right').x, isAway ? 0 : frame);
       if (side) turn(side);
     }
     hour = hourAfter(hour, passed);
-    const isBy = Math.abs(place.x) < ARM + BY_CHURCH && place.z > NAVE - BY_CHURCH && place.z < CHANCEL + BY_CHURCH;
+    const isBy = !isOnBridge && Math.abs(place.x) < ARM + BY_CHURCH && place.z > NAVE - BY_CHURCH && place.z < CHANCEL + BY_CHURCH;
     if (wasBy && !isBy) hideChurchLights();
     if (seconds - skyShown > (isBy ? SKY_EVERY : SKY_AWAY) || (isBy && !wasBy)) {
       showSky(seconds, isBy);
@@ -352,7 +534,18 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     // The dust is sized by how far off it is: in metres in VR, as the lamps are.
     const layer = renderer.xr.isPresenting ? renderer.xr.getBaseLayer() as XRWebGLLayer | null : null;
     camera.userData.pixelsHigh = layer ? layer.framebufferHeight * METRES_PER_UNIT : canvas.height;
-    sight.look(place);
+    if (!isOnBridge) sight.look(place);
+    else if (trip?.phase !== 'away') {
+      const number = bridge.numberAt(place);
+      if (bridge.keep(number)) hunt.foes.forget();
+      if (!fall && bridge.farOf(place) > best) best = bridge.farOf(place);
+      if (number > stoodOn && !trip) {
+        stoodOn = number;
+        try { localStorage.setItem(BEST, String(best)); } catch { /* Then it is forgotten. */ }
+        if (bridge.isGate(number)) hoard.tell(`Land of the ${bridge.factionAt(place).name}`, `${bridge.farOf(place)} m from the start`);
+      }
+      lamps.enter(bridge.sites(), bridge.fires());
+    }
     scene.updateMatrixWorld();
     glows.begin();
     sounds.listen(camera);
@@ -361,25 +554,26 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     Object.assign(head, { x: eye.x, y: eye.y, z: eye.z });
     // The mechs come only once the player is in here.
     const player = { eye: { x: eye.x, y: eye.y, z: eye.z }, floor: place.y, look: { x: ahead.x, y: ahead.y, z: ahead.z } };
-    hunt.draw(passed, renderer.xr.isPresenting && mood !== 'off' ? player : undefined, storm.shake);
+    hunt.draw(passed, renderer.xr.isPresenting && mood !== 'off' && !trip ? player : undefined, storm.shake);
     const unit = renderer.xr.isPresenting ? METRES_PER_UNIT : 1;
     hoard.draw(passed, renderer.xr.isPresenting ? { x: eye.x, y: place.y, z: eye.z } : undefined);
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
     haunts.pass(passed);
-    storm.draw(passed, isUnderSky(head) ? daylight : daylight * 0.8, unit);
-    maze.draw(seconds, { horizon, light: daylight });
+    storm.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8, unit);
+    if (isOnBridge) bridge.draw(seconds, frame, { x: head.x, y: head.y, z: head.z }, { horizon, light: daylight });
+    else maze.draw(seconds, { horizon, light: daylight });
     glows.end();
     menu.draw();
-    flicker(seconds);
+    if (!isOnBridge) flicker(seconds);
     if (isBy) lights.draw(seconds, camera);
     renderer.render(scene, camera);
   });
 
-  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo(to) {
-    Object.assign(place, to);
-    camera.getWorldPosition(eye);
-    rig.position.x += metres(to.x) - eye.x;
-    rig.position.z += metres(to.z) - eye.z;
-    rig.position.y = metres(to.y);
+  if (wanted.width) bridgeWidth = fitWidth(wanted.width);
+  if (wanted.onBridge) toBridge(bridgeWidth, false);
+
+  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {
+    if (to === 'castle') toCastle();
+    else toBridge(bridgeWidth, false);
   } };
 }

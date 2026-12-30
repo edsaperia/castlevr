@@ -1,8 +1,9 @@
 // Draws the mechs of `foes.ts`: their walk, their shots, and how they come apart.
 import * as THREE from 'three';
-import type { MechModel } from '../mechs/models';
+import { wear, type MechModel, type MechPaint } from '../mechs/models';
 import { METRES_PER_UNIT, metres } from '../scale';
-import { isUnderSky, type Place } from '../maze/space';
+import { LABYRINTH } from '../maze/space';
+import type { Place, World } from '../maze/walking';
 import { createFoes, FALLS_APART, muzzleOf, strideOf, type Foe, type FoeKind, type Player } from './foes';
 import type { Glows } from './glows';
 import { createHearts } from './hearts';
@@ -34,11 +35,15 @@ export interface Hunt {
   foes: ReturnType<typeof createFoes>;
   /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
   befriend(isFriendly: boolean): void;
+  /** Takes them to another world, where they wear what `paintAt` says for the place that they come to. */
+  enter(world: World, paintAt?: (at: Place) => MechPaint | undefined): void;
   /** Whether a hand points right at one. */
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
 }
 
-export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D): Hunt {
+export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D, felled: (at: Place, height: number) => void): Hunt {
+  let world: World = LABYRINTH;
+  let paintAt: ((at: Place) => MechPaint | undefined) | undefined;
   // Those with barrels that go round have miniguns, and the rest lob shells.
   const kinds: FoeKind[] = models.map((model) => ({ tall: model.tall, across: model.across, muzzle: model.muzzle, gun: model.parts.some(({ is }) => is === 'spin') ? 'minigun' : 'shells' }));
   const foes = createFoes(Math.random, kinds);
@@ -67,7 +72,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     const shadow = new THREE.Mesh(shade, shadeMaterial);
     shadow.frustumCulled = false;
     object.add(mesh, shadow);
-    return { mesh, shadow, parts, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
+    return { mesh, shadow, parts, isAbout: false, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
   });
   // Red round the edge of what the player sees, and always there, so that no shader is built as they are first hit.
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), new THREE.ShaderMaterial({
@@ -163,6 +168,11 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
   return {
     object,
     foes,
+    enter(next, paint) {
+      world = next;
+      paintAt = paint;
+      foes.enter(next);
+    },
     befriend(friendly) { isFriendly = friendly; },
     isAimedAt(from, direction) {
       return foes.hitBy({ x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT }, direction) !== undefined;
@@ -174,6 +184,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       foes.breakUp(hit.foe, { x: direction.x, y: direction.y, z: direction.z });
       const struck = from.clone().addScaledVector(direction, metres(hit.far));
       const { at: foot, height } = hit.foe;
+      felled(foot, height);
       if (isFriendly) {
         // It is all in fun: hearts come out, and the small ones giggle highest.
         sounds.play(`giggle ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1.8, 1.4 - 0.16 * height, struck);
@@ -199,7 +210,11 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
               if (isFriendly) sounds.play('pop', 1, 0.75, at);
               else sounds.play('thump', 1.1, 1.3 * deep, at);
             }
-            else if (told.kind === 'spins') sounds.play('spinUp', 0.6, 1, at);
+            else if (told.kind === 'touches down') {
+              if (isFriendly) burstAt(foe.at, 10);
+              else spark(foe.at, 2);
+              sounds.play(isFriendly ? 'pop' : 'thump', 1, 0.7 * deep, at);
+            } else if (told.kind === 'spins') sounds.play('spinUp', 0.6, 1, at);
             else if (isFriendly) sounds.play('pop', 0.5, 1.1 + Math.random() * 0.5, at);
             else {
               sounds.play('round', 0.55, 0.9 + Math.random() * 0.2, at);
@@ -221,7 +236,12 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
         }
       }
       for (const foe of foes.foes) {
-        const { mesh, shadow } = drawn[foe.kind];
+        const own = drawn[foe.kind];
+        const { mesh, shadow } = own;
+        if (own.isAbout !== (foe.state !== 'none')) {
+          own.isAbout = !own.isAbout;
+          if (own.isAbout) wear(mesh, paintAt?.(foe.at));
+        }
         // One that is not about is still drawn, too small to see, so that no shader is built as it comes.
         if (foe.state === 'none') {
           mesh.scale.setScalar(1e-5);
@@ -229,13 +249,15 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           continue;
         }
         const half = metres(foe.height * models[foe.kind].across * 0.6);
-        shadow.position.set(metres(foe.at.x), metres(foe.at.y) + 0.02, metres(foe.at.z));
+        shadow.position.set(metres(foe.at.x), metres(foe.at.y - foe.drop) + 0.02, metres(foe.at.z));
         shadow.scale.setScalar(foe.state === 'broken' ? half * Math.max(1e-4, 1 - foe.broken / 0.6) : half);
         if (foe.state === 'broken') fall(foe, seconds);
         else {
           pose(foe, player, seconds);
+          // It comes down on fire, or so it looks.
+          if (foe.drop > 0) for (let k = 0; k < 5; k++) glows.add(at.set(foe.at.x, foe.at.y + k * 1.1, foe.at.z).multiplyScalar(metres(1)), metres(foe.height * (0.8 - 0.13 * k)), isFriendly ? PINK : SHOT, 0.9 - 0.16 * k);
           const { sky } = (mesh.material as THREE.Material).userData as { sky: { value: number } };
-          sky.value += ((isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
+          sky.value += ((world.isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
           if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : SHOT, (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);
         }
       }

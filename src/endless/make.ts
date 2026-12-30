@@ -1,0 +1,91 @@
+// Makes a whole section ready to be shown and walked on, as plain arrays, so that another thread can do it and hand it over.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { deriveSeed } from '../materials/noise';
+import type { MaterialName } from '../materials/library';
+import type { Solid } from '../maze/solid';
+import { APART, createWalking, findSpots, joinSpots, MARGIN, stepsFrom, type Place, type Spot } from '../maze/walking';
+import { weld } from '../maze/weld';
+import { createRng } from '../rng';
+import { buildSection, type Flame, type Order } from './section';
+import { LENGTH } from './settings';
+
+/** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
+export type Spans = Partial<Record<MaterialName, number>>;
+export interface Lot { name: MaterialName | 'Flowers' | 'Water'; isFine: boolean; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
+export interface Made {
+  number: number;
+  width: number;
+  solids: Solid[];
+  flames: Flame[];
+  lots: Lot[];
+  /** The corners of all that throws a shadow. */
+  shadow: Lot;
+  spots: Spot[];
+  /** Where treasures lie, from the same seed each time. */
+  treasures: Place[];
+}
+
+export const TREASURES = 2;
+
+const lotOf = (name: Lot['name'], shape: THREE.BufferGeometry, isFine = false): Lot => ({
+  name, isFine, index: shape.index!.array as Uint16Array | Uint32Array,
+  attributes: Object.entries(shape.attributes).map(([own, { array, itemSize, normalized }]) => ({ name: own, array: array as Float32Array | Uint8Array, size: itemSize, normalized })),
+});
+const joined = (shapes: readonly THREE.BufferGeometry[]) => weld(mergeGeometries(shapes.map((shape) => (shape.index ? shape.toNonIndexed() : shape))));
+
+/** Finds solid things among those of one section. */
+export function nearIn(solids: readonly Solid[], margin: number) {
+  const PART = 2;
+  const cells = new Map<number, Solid[]>();
+  const keyOf = (a: number, b: number) => b * 4096 + a;
+  for (const solid of solids) {
+    for (let a = Math.floor((solid.x0 - margin) / PART); a <= Math.floor((solid.x1 + margin) / PART); a++) {
+      for (let b = Math.floor((solid.z0 - margin) / PART); b <= Math.floor((solid.z1 + margin) / PART); b++) {
+        const cell = cells.get(keyOf(a, b));
+        if (cell) cell.push(solid);
+        else cells.set(keyOf(a, b), [solid]);
+      }
+    }
+  }
+  const none: Solid[] = [];
+  return (x: number, z: number) => cells.get(keyOf(Math.floor(x / PART), Math.floor(z / PART))) ?? none;
+}
+
+/** The spots of a section, joined to each other: those along its start are its own, and those along its end the next one's. */
+export function spotsOf(solids: readonly Solid[], width: number): Spot[] {
+  // The pavement goes on at both ends.
+  const beyond = [[0, 3], [-LENGTH - 3, -LENGTH]].map(([z0, z1]) => ({ x0: -width / 2, x1: width / 2, y0: -1, y1: 0, z0, z1 }));
+  const walking = createWalking(nearIn([...solids, ...beyond], MARGIN));
+  const spots = findSpots(walking, [-width / 2, width / 2], [-LENGTH + APART, 0]);
+  const at = new Map<number, number[]>();
+  const keyOf = (a: number, b: number) => b * 4096 + a;
+  spots.forEach(({ x, z }, k) => {
+    const key = keyOf(Math.round(x / APART), Math.round(z / APART));
+    at.set(key, [...(at.get(key) ?? []), k]);
+  });
+  joinSpots(walking, spots, spots.keys(), (a, b) => at.get(keyOf(a, b)) ?? []);
+  return spots;
+}
+
+export function makeSection(order: Order, spans: Spans): Made {
+  const { solids, flames, mason, flowers, waters } = buildSection(order, (name) => spans[name] ?? 1);
+  const lots = mason.shapes().map(([key, shape]) => {
+    const [room, name] = key.split('|');
+    return lotOf(name as MaterialName, shape, room === 'fine');
+  });
+  if (flowers.length) lots.push(lotOf('Flowers', joined(flowers)));
+  if (waters.length) lots.push(lotOf('Water', joined(waters)));
+  const spots = spotsOf(solids, order.width);
+  // Off the way in, and where one can get to.
+  const start = spots.findIndex(({ y, z }) => z === 0 && Math.abs(y) < 0.1);
+  const steps = stepsFrom(spots, start, -1);
+  const free = spots.filter(({ z }, k) => steps[k] > 0 && z < -8 && z > -LENGTH + 8);
+  const rng = createRng(deriveSeed(order.seed, `treasure ${order.number}`));
+  const treasures: Place[] = [];
+  for (let tries = 0; tries < 60 && treasures.length < TREASURES && free.length; tries++) {
+    const { x, y, z } = free[Math.floor(rng() * free.length)];
+    if (treasures.every((other) => Math.hypot(other.x - x, other.z - z) > 18)) treasures.push({ x, y, z });
+  }
+  return { number: order.number, width: order.width, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
+}

@@ -13,6 +13,7 @@ import {
   type Border, type Dir, type Rgb, type Room,
 } from './plan';
 import { columnsOf, forestColumns, navePiers } from './solids';
+import { cloudsBelow, waterMaterial } from './waters';
 import { Mason, shaded } from './stone';
 
 const A = CELL / 2;
@@ -408,7 +409,7 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
     }
   }
 
-  for (const mesh of mason.build()) object.add(mesh);
+  for (const mesh of mason.build(library)) object.add(mesh);
 
   // ---------------------------------------------------------------- glass, water and the clouds below
   const glass: THREE.MeshBasicMaterial[] = [];
@@ -440,24 +441,7 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
   const time = { value: 0 };
   const horizon = { value: new THREE.Color() };
   const light = { value: 1 };
-  const still = new THREE.ShaderMaterial({
-    uniforms: { time, horizon, light },
-    vertexShader: 'varying vec3 at; varying vec3 n; void main() { at = position; n = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      uniform float time, light; uniform vec3 horizon; varying vec3 at, n;
-      void main() {
-        vec3 way = normalize(at - cameraPosition);
-        vec2 p = at.xz * 3.0 + at.y * 2.0;
-        vec2 wave = vec2(sin(p.x * 1.7 + time * 1.3) + sin(p.y * 2.3 - time) * 0.7, cos(p.y * 1.9 + time * 1.1) + sin(p.x * 2.9 + time * 0.8) * 0.6) * 0.045;
-        vec3 up = normalize(normalize(n) + vec3(wave.x, 0.0, wave.y));
-        float sheen = pow(1.0 - max(abs(dot(way, up)), 0.0), 3.0);
-        float glint = pow(max(0.0, sin(p.x * 3.1 + wave.y * 40.0) * sin(p.y * 2.7 + wave.x * 40.0 + time)), 14.0);
-        vec3 colour = vec3(0.01, 0.05, 0.06) + (horizon * light * 0.6 + vec3(0.05, 0.08, 0.09)) * (0.1 + sheen) + glint * 0.12 * (0.3 + light);
-        gl_FragColor = vec4(colour, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const still = waterMaterial({ time, horizon, light });
   for (const shape of waters) {
     for (const attribute of Object.keys(shape.attributes)) if (attribute !== 'position' && attribute !== 'normal') shape.deleteAttribute(attribute);
     const water = new THREE.Mesh(shape.scale(metres(1), metres(1), metres(1)), still);
@@ -465,22 +449,8 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
     object.add(water);
   }
   // Clouds, for the world to stand on.
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2).translate(0, metres(-15), 0), new THREE.ShaderMaterial({
-    uniforms: { time, horizon, light },
-    vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      uniform float time, light; uniform vec3 horizon; varying vec3 at;
-      float puff(vec2 p) { return sin(p.x) * sin(p.y); }
-      void main() {
-        vec2 p = at.xz * 0.05 + time * 0.01;
-        float c = puff(p) * 0.5 + puff(p.yx * 2.3 + 1.7 + puff(p * 0.7)) * 0.3 + puff(p * 5.1 + 0.9 + puff(p * 1.9)) * 0.2;
-        float far = smoothstep(60.0, 380.0, length(at.xz));
-        vec3 colour = mix(horizon * (0.72 + 0.4 * c), horizon, far) + (1.0 - far) * light * 0.1;
-        gl_FragColor = vec4(colour, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }));
+  const sea = cloudsBelow({ time, horizon, light });
+  sea.position.y = metres(-15);
   sea.name = 'clouds below';
   // After all that stands before it.
   sea.renderOrder = 0.5;

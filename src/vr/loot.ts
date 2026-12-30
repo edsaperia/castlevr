@@ -17,7 +17,12 @@ const HIGH = 1.15;
 
 export interface Piece { kind: number; at: Place; /** Seconds that it has been there. */ age: number }
 
-export function createLoot(rng: Rng, kinds: number, start: Place) {
+/** What a hoard is drawn from. */
+export interface Loot { pieces: readonly Piece[]; found(): number; pass(seconds: number, player: Place): Piece | undefined }
+/** The most pieces that any has at a time. */
+const SHOWS = 16;
+
+export function createLoot(rng: Rng, kinds: number, start: Place): Loot {
   const steps = stepsFrom(spotBy(start), -1);
   // Only where one can get to.
   const spots = SPOTS.filter((_, k) => steps[k] > 0);
@@ -63,14 +68,16 @@ const SHOWN = 1.5;
 export interface Hoard {
   object: THREE.Object3D;
   draw(seconds: number, player: Place | undefined): void;
-  loot: ReturnType<typeof createLoot>;
+  loot: Loot;
+  /** Shows another hoard from now on. */
+  enter(loot: Loot): void;
   /** Shows words before the player for a while, as it does for what they find. */
   tell(words: string, more: string): void;
 }
 
 /** Draws it. `head` carries the words that say what was found. */
 export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, start: Place): Hoard {
-  const loot = createLoot(Math.random, LOOT_THINGS.length, start);
+  let loot = createLoot(Math.random, LOOT_THINGS.length, start);
   const object = new THREE.Group();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
@@ -85,7 +92,7 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
     const size = metres(0.62) / Math.max(max.x - min.x, max.y - min.y, max.z - min.z);
     return shape.translate(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -(min.z + max.z) / 2).scale(size, size, size);
   });
-  const meshes = Array.from({ length: PIECES + 1 }, () => {
+  const meshes = Array.from({ length: SHOWS + 1 }, () => {
     const mesh = new THREE.Mesh(shapes[0], material);
     mesh.scale.setScalar(1e-4);
     mesh.frustumCulled = false;
@@ -126,7 +133,8 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
   const [at, to] = [new THREE.Vector3(), new THREE.Vector3()];
   return {
     object,
-    loot,
+    get loot() { return loot; },
+    enter(next) { loot = next; },
     tell(name, more) {
       say(name, more);
       shown = -2;

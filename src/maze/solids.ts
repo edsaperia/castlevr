@@ -1,16 +1,9 @@
 // What is solid in the labyrinth and the church, as boxes and slopes: for whoever walks, shoots or looks. In metres.
 import { ALTAR, CANDELABRA, CHANCEL, GALLERY, HALF, NAVE, PIER, WALLS } from '../vr/plan';
 import {
-  BORDERS, BUTTRESSES, CELL, CELLS, DIRS, goesOn, HALF_PLATFORM, HALF_WAY, isStair, LANDING, LEVEL, PIECES, ROOM, roomAt, STEP_OF, WALL, WAYS, wayAt, type Dir,
+  BORDERS, BUTTRESSES, CELL, CELLS, DIRS, goesOn, HALF_PLATFORM, HALF_WAY, isStair, LANDING, LEVEL, PIECES, ROOM, roomAt, STEP_OF, WALL, WAYS, wayAt,
 } from './plan';
-
-export interface Solid {
-  x0: number; x1: number; y0: number; y1: number; z0: number; z1: number;
-  /** A slope: its top is at `y0` at the other end and at `y1` at this one, and it is `thick`, or solid down to `y0`. */
-  rises?: Dir;
-  thick?: number;
-}
-export const boxAt = (x: number, z: number, wide: number, deep: number, y0: number, y1: number): Solid => ({ x0: x - wide / 2, x1: x + wide / 2, y0, y1, z0: z - deep / 2, z1: z + deep / 2 });
+import { boxAt, type Solid } from './solid';
 
 /** The middles of the columns that carry a platform or a bridge, down to `y`. */
 export function columnsOf(level: number, i: number, j: number): { x: number; z: number; y: number }[] {

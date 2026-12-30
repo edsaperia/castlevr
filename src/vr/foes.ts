@@ -1,6 +1,7 @@
 // The mechs that hunt the player through the labyrinth: where they come from, how they keep away and when they shoot, as plain
 // numbers. In metres and seconds, with x east, y up and z south. A turn of 0 faces -z, and grows to the left, as a camera's does.
-import { canSee, isSolid, SIZES, SPOTS, spotBy, stepsFrom, type Place } from '../maze/space';
+import { LABYRINTH } from '../maze/space';
+import { SIZES, spotBy, stepsFrom, type Place, type World } from '../maze/walking';
 import type { Rng } from '../rng';
 
 export const MOST_FOES = 3;
@@ -61,10 +62,12 @@ export interface Foe {
   /** Seconds that it has been in pieces, and the way that the bolt went. */
   broken: number;
   blown: Place;
+  /** How far it has still to fall, of those that drop out of the sky, in metres. */
+  drop: number;
 }
 export interface Shot { kind: 'shell' | 'bullet'; at: Place; /** Metres a second. */ way: Place; left: number }
 export interface Player { /** Their eyes. */ eye: Place; /** The height of the floor that they stand on. */ floor: number; /** The way they look. */ look: Place }
-export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires'; foe: Foe } | { kind: 'lands' | 'pings' | 'hurts'; at: Place };
+export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' | 'touches down'; foe: Foe } | { kind: 'lands' | 'pings' | 'hurts'; at: Place };
 
 const within = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(least, most));
 export const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -84,11 +87,17 @@ export const muzzleOf = (foe: Foe, kinds: readonly FoeKind[]): Place => {
   return { x: foe.at.x + x * cos + z * sin, y: foe.at.y + y, z: foe.at.z + z * cos - x * sin };
 };
 
-export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
+/** From how high they drop, and how fast, in metres; and how far behind the player one is left for good. */
+const DROPS = 45;
+const DROP_PACE = 22;
+const LEFT_BEHIND = 18;
+
+export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = LABYRINTH) {
+  let world = first;
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const nowhere = () => ({ x: 0, y: 0, z: 0 });
   // Of each kind one, of which three at the most are about.
-  const foes: Foe[] = kinds.map((_, kind) => ({ kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, from: 0, to: 0, broken: 0, blown: nowhere() }));
+  const foes: Foe[] = kinds.map((_, kind) => ({ kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, from: 0, to: 0, broken: 0, blown: nowhere(), drop: 0 }));
   const shots: Shot[] = [];
   let next = FIRST;
   /** How far every spot is from the player, for each size of mech: worked out again as they move on, one size at a time. */
@@ -101,33 +110,39 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
     sinceLooked += seconds;
     if (steps.length === SIZES.length && sinceLooked < 0.25) return;
     sinceLooked = 0;
-    playerAt = spotBy({ x: eye.x, y: floor, z: eye.z });
-    while (steps.length < SIZES.length) steps.push(stepsFrom(playerAt, steps.length, LOST));
-    steps[turnToLook] = stepsFrom(playerAt, turnToLook, LOST);
+    playerAt = spotBy(world.spots, { x: eye.x, y: floor, z: eye.z });
+    while (steps.length < SIZES.length) steps.push(stepsFrom(world.spots, playerAt, steps.length, LOST));
+    steps[turnToLook] = stepsFrom(world.spots, playerAt, turnToLook, LOST);
     turnToLook = (turnToLook + 1) % SIZES.length;
   }
 
   function isSeen(at: Place, height: number, half: number, { eye, look }: Player): boolean {
     const isAhead = [-half, 0, half].some((aside) => Math.abs(turned(Math.atan2(at.x + aside - eye.x, at.z + aside - eye.z) - Math.atan2(look.x, look.z))) < SEEN_WITHIN);
-    return isAhead && [0.1, 0.5, 0.95].some((part) => [-half, 0, half].some((x) => [-half, half].some((z) => canSee(eye, { x: at.x + x, y: at.y + part * height, z: at.z + z }))));
+    return isAhead && [0.1, 0.5, 0.95].some((part) => [-half, 0, half].some((x) => [-half, half].some((z) => world.canSee(eye, { x: at.x + x, y: at.y + part * height, z: at.z + z }))));
   }
   const isTaken = (at: Place, half: number, but?: Foe) => foes.some((other) => other !== but && other.state === 'walking' && Math.abs(other.at.y - at.y) < 4
-    && Math.min(flat(other.at, at), flat(SPOTS[other.to], at)) < half + halfOf(other, kinds) + 0.2);
+    && Math.min(flat(other.at, at), flat(world.spots[other.to], at)) < half + halfOf(other, kinds) + 0.2);
 
   function come(player: Player) {
-    const free = foes.filter(({ state }) => state === 'none');
-    if (!free.length || foes.length - free.length >= MOST_FOES) return;
+    const absent = foes.filter(({ state }) => state === 'none');
+    if (!absent.length || foes.length - absent.length >= MOST_FOES) return;
+    const tallest = world.tallest?.(player.eye) ?? Infinity;
+    const free = absent.filter(({ kind }) => kinds[kind].tall <= tallest);
+    if (!free.length) return;
     const foe = free[Math.floor(rng() * free.length)];
     const height = kinds[foe.kind].tall * within(player.eye.y - player.floor + 0.12, 1.5, 2);
     const half = halfOf({ kind: foe.kind, height }, kinds);
     const size = sizeOf({ kind: foe.kind, height }, kinds);
     for (let tries = 0; tries < 60; tries++) {
-      const spot = Math.floor(rng() * SPOTS.length);
-      const at = SPOTS[spot];
+      const spot = Math.floor(rng() * world.spots.length);
+      const at = world.spots[spot];
       const far = steps[size][spot];
-      if (far < COMES[0] || far > COMES[1] || at.size < size || flat(at, player.eye) < 7 || isTaken(at, half) || isSeen(at, height, half, player)) continue;
+      if (far < COMES[0] || far > COMES[1] || at.size < size || flat(at, player.eye) < 7 || !world.comesHere(at, player.eye) || isTaken(at, half)) continue;
+      const isWatched = isSeen(at, height, half, player);
+      if (isWatched && !(world.isOpen && world.isUnderSky(at))) continue;
+      const drop = isWatched ? DROPS : 0;
       const turn = Math.atan2(at.x - player.eye.x, at.z - player.eye.z);
-      Object.assign(foe, { state: 'walking', at: { x: at.x, y: at.y, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(RELOADS), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
+      Object.assign(foe, { state: 'walking', drop, at: { x: at.x, y: at.y + drop, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(RELOADS), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
       next = between(NEXT);
       return;
     }
@@ -141,14 +156,14 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
     const mine = steps[size];
     const half = halfOf(foe, kinds);
     const worth = (spot: number) => {
-      const far = flat(SPOTS[spot], player.eye);
+      const far = flat(world.spots[spot], player.eye);
       if (way === 'up') return -mine[spot] - 0.1 * far;
       // Away, but not where it could no longer see whom it shoots at, if it can help it.
-      return mine[spot] + 0.8 * far + (canSee({ ...SPOTS[spot], y: SPOTS[spot].y + foe.height * 0.8 }, player.eye) ? 2.5 : 0);
+      return mine[spot] + 0.8 * far + (world.canSee({ ...world.spots[spot], y: world.spots[spot].y + foe.height * 0.8 }, player.eye) ? 2.5 : 0);
     };
     let [best, most] = [foe.to, worth(foe.to) + 0.05];
-    for (const spot of SPOTS[foe.to].next) {
-      if (SPOTS[spot].size < size || mine[spot] < 0 || isTaken(SPOTS[spot], half, foe)) continue;
+    for (const spot of world.spots[foe.to].next) {
+      if (world.spots[spot].size < size || mine[spot] < 0 || isTaken(world.spots[spot], half, foe)) continue;
       const value = worth(spot);
       if (value > most) [best, most] = [spot, value];
     }
@@ -158,20 +173,27 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
   function walk(foe: Foe, player: Player, seconds: number, tell: (one: Happening) => void) {
     const { eye } = player;
     const size = sizeOf(foe, kinds);
-    if (steps[size][foe.to] < 0 && !isSeen(foe.at, foe.height, halfOf(foe, kinds), player)) {
+    if (foe.drop > 0) {
+      foe.drop = Math.max(0, foe.drop - DROP_PACE * seconds);
+      foe.at = { ...foe.at, y: world.spots[foe.to].y + foe.drop };
+      if (!foe.drop) tell({ kind: 'touches down', foe });
+      return;
+    }
+    const isLeft = world.isOpen && !world.comesHere(foe.at, eye) && flat(foe.at, eye) > LEFT_BEHIND;
+    if ((isLeft || steps[size][foe.to] < 0) && !isSeen(foe.at, foe.height, halfOf(foe, kinds), player)) {
       // The player has left it far behind, so that another may come.
       foe.state = 'none';
       return;
     }
     const away = flat(foe.at, eye);
-    const sees = canSee({ x: foe.at.x, y: foe.at.y + foe.height * 0.8, z: foe.at.z }, eye);
+    const sees = world.canSee({ x: foe.at.x, y: foe.at.y + foe.height * 0.8, z: foe.at.z }, eye);
     // It may see them over an edge that its gun is under, and then it comes on.
-    const canShoot = sees && canSee(muzzleOf(foe, kinds), { ...eye, y: eye.y - 0.4 });
+    const canShoot = sees && world.canSee(muzzleOf(foe, kinds), { ...eye, y: eye.y - 0.4 });
     const isFiring = foe.spun > SPINS;
     const way = sees && away < KEEPS.near ? 'back' : !canShoot || away > KEEPS.far ? 'up' : undefined;
     let isBacking = false;
     if (foe.from === foe.to && way && !isFiring) foe.to = choose(foe, way, player);
-    const goal = SPOTS[foe.to];
+    const goal = world.spots[foe.to];
     const left = flat(goal, foe.at);
     const ahead = Math.atan2(foe.at.x - goal.x, foe.at.z - goal.z);
     // It keeps its face to whoever it sees, and walks backwards or sideways if it must.
@@ -252,7 +274,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
       const { x, y, z } = shot.at;
       const near = Math.hypot(x - eye.x, beside(y), z - eye.z);
       const hits = near < HITS_WITHIN + (isShell ? 0.1 : 0);
-      if (!hits && !isSolid(x, y, z)) continue;
+      if (!hits && !world.isSolid(x, y, z)) continue;
       shot.left = 0;
       if (isShell) tell({ kind: 'lands', at: shot.at });
       if (hits || (isShell && near < BLAST)) tell({ kind: 'hurts', at: shot.at });
@@ -277,6 +299,18 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[]) {
       for (const shot of shots) fly(shot, player, seconds, tell);
       for (let k = shots.length - 1; k >= 0; k--) if (shots[k].left <= 0) shots.splice(k, 1);
       return told;
+    },
+    /** Takes them to another world, and sends away those that were about. */
+    enter(next: World) {
+      world = next;
+      this.clear();
+      steps.length = 0;
+      sinceLooked = Infinity;
+    },
+    /** Those that stand where nothing is any more are gone too. */
+    forget() {
+      for (const foe of foes) if (foe.state === 'walking' && (world.spots[foe.to].size < -1 || world.spots[foe.from].size < -1)) foe.state = 'none';
+      steps.length = 0;
     },
     /** Sends them all away, with their shots. Others come after a while, for as long as time passes for them. */
     clear() {

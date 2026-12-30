@@ -10,10 +10,11 @@ describe('the pause', () => {
     expect(wantsPause([pad(4, 3)])).toBe(true);
     expect(wantsPause([])).toBe(false);
   });
-  it('has two buttons, one over the other', () => {
-    expect(buttonAt(0, 0.03)).toBe(0);
-    expect(buttonAt(0.3, -0.14)).toBe(1);
-    expect(buttonAt(0, 0.25)).toBe(-1);
-    expect(buttonAt(0.45, 0.03)).toBe(-1);
+  it('has its buttons one over the other', () => {
+    const half = 1.42 / 1.5 / 2;
+    expect([0.27, 0.43, 0.59, 0.75].map((down) => buttonAt(0.3, half - down))).toEqual([0, 1, 2, 3]);
+    expect(buttonAt(0, half - 0.1)).toBe(-1);
+    expect(buttonAt(0, half - 0.35)).toBe(-1);
+    expect(buttonAt(0.45, half - 0.27)).toBe(-1);
   });
 });

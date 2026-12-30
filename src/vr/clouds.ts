@@ -14,7 +14,9 @@ export interface Cloud {
   left: number;
 }
 
+/** That gather by themselves, and how many more there is room for: those that come out of mechs. */
 export const CLOUDS = 24;
+export const SPARE = 8;
 export const CLOUD_RADIUS = 1;
 /** Seconds that it takes to draw the lightning out of a cloud. */
 export const DRAINS = 0.6;
@@ -30,10 +32,11 @@ const PAST_EDGE = 1.35;
 /** `placeOne` thinks of a place for one, given where the others are, or of none. */
 export function createClouds(rng: Rng, placeOne: (others: readonly Spot[]) => Spot | undefined) {
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
-  const clouds: Cloud[] = Array.from({ length: CLOUDS }, () => ({ at: { x: 0, y: 0, z: 0 }, there: 0, drained: 0, puffed: 0, state: 'gone', left: 0 }));
+  const clouds: Cloud[] = Array.from({ length: CLOUDS + SPARE }, () => ({ at: { x: 0, y: 0, z: 0 }, there: 0, drained: 0, puffed: 0, state: 'gone', left: 0 }));
   let next = 1;
   function come() {
-    const free = clouds.find(({ state }) => state === 'gone');
+    const absent = clouds.filter(({ state }) => state === 'gone');
+    const free = absent.length > SPARE ? absent[0] : undefined;
     const at = free && placeOne(clouds.filter(({ state }) => state !== 'gone').map((other) => other.at));
     // Where there is none it looks again soon.
     if (!at) {
@@ -80,6 +83,13 @@ export function createClouds(rng: Rng, placeOne: (others: readonly Spot[]) => Sp
       }
       return best;
     },
+    /** Puts one right here, half there already, if there is any left. */
+    put(at: Spot) {
+      const free = clouds.find(({ state }) => state === 'gone');
+      if (free) Object.assign(free, { at, there: 0.5, drained: 0, puffed: 0, state: 'here', left: between(STAYS) });
+    },
+    /** Sends them all away. */
+    clear() { for (const cloud of clouds) if (cloud.state !== 'draining' && cloud.state !== 'puffing') cloud.state = 'gone'; },
     drain(cloud: Cloud) { cloud.state = 'draining'; },
   };
 }
