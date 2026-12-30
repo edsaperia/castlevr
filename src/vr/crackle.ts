@@ -1,7 +1,7 @@
 // The sounds of the lightning, made by code as the castle's others are.
 import { createRng, type Rng } from '../rng';
 import { bandPass } from '../music/sound/filters';
-import { blank, burst, grunts, ring } from '../sounds/shaping';
+import { blank, burst, grunts, ring, type Syllable } from '../sounds/shaping';
 
 export const CRACKLE_RATE = 24000;
 
@@ -166,4 +166,23 @@ export function twinkle(): Float32Array {
   const out = blank(1, CRACKLE_RATE);
   [1047, 1319].forEach((hertz, k) => ring(out, CRACKLE_RATE, k * 0.06, [[hertz, 6, 0.5], [hertz * 2, 10, 0.15]]));
   return pressed(out, 0.4);
+}
+
+/** What a friendly mech does as it falls to bits: "hee-hee-hee-hee", tickled, running down as it goes. */
+export function giggle(voice: number): Float32Array {
+  const rng = createRng(60 + voice);
+  const many = 6 + voice;
+  const hees: Syllable[] = Array.from({ length: many }, (_, k) => {
+    // The first are higher and closer together.
+    const high = 1.25 - (0.45 * k) / many + 0.12 * (rng() - 0.5);
+    return [0.085 + 0.006 * k, high * 1.12, high * 0.92, k % 3 === 2 ? [430, 2000] : [330, 2250], 1 - (0.45 * k) / many, 0.055 + 0.006 * k];
+  });
+  const out = grunts(CRACKLE_RATE, rng, 330 + 25 * voice, hees, 0.12);
+  // The h that each begins with.
+  let at = 0.02;
+  for (const [seconds, , , , size, gap] of hees) {
+    burst(out, CRACKLE_RATE, rng, { at: Math.max(0, at - 0.03), size: 0.35 * size, dies: 0.02, rises: 0.012, filter: bandPass(CRACKLE_RATE, 2300, 1) });
+    at += seconds + gap;
+  }
+  return pressed(out, 0.12);
 }

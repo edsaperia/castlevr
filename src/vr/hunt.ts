@@ -16,6 +16,8 @@ const HURTS = 0.8;
 /** And that pass at least from one "oof" to the next. */
 const OOFS = 1;
 const AWWS = 1.7;
+/** Steps are heard close by, and hardly from where a mech likes to stand. */
+const STEPS_FALL = [5, 2] as const;
 const PINK = new THREE.Color(1, 0.25, 0.5);
 const PUFFS = 11;
 
@@ -152,8 +154,9 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       const out = foe.height * 0.6 * (1 - Math.exp(-own * 5)) * (k ? 1 : 0);
       at.set(foe.at.x + out * dice(k, foe.kind, 5), middle + out * dice(k, foe.kind, 6) + own * 0.6, foe.at.z + out * dice(k, foe.kind, 7)).multiplyScalar(metres(1));
       const heat = life * 2;
-      colour.lerpColors(FIRE[Math.floor(heat)], FIRE[Math.min(2, Math.floor(heat) + 1)], heat % 1);
-      glows.add(at, metres(foe.height * (0.35 + 0.5 * Math.sqrt(life)) * (k ? 1 : 1.7)), colour, 1.7 * (1 - life) ** 1.3);
+      if (isFriendly) colour.copy(PINK);
+      else colour.lerpColors(FIRE[Math.floor(heat)], FIRE[Math.min(2, Math.floor(heat) + 1)], heat % 1);
+      glows.add(at, metres(foe.height * (0.35 + 0.5 * Math.sqrt(life)) * (k ? 1 : 1.7)), colour, (isFriendly ? 0.35 : 1.7) * (1 - life) ** 1.3);
     }
   }
 
@@ -170,7 +173,13 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       if (!hit || metres(hit.far) > farthest) return undefined;
       foes.breakUp(hit.foe, { x: direction.x, y: direction.y, z: direction.z });
       const struck = from.clone().addScaledVector(direction, metres(hit.far));
-      sounds.play('blast', 2.2, 1.25 - 0.12 * hit.foe.height, struck);
+      const { at: foot, height } = hit.foe;
+      if (isFriendly) {
+        // It is all in fun: hearts come out, and the small ones giggle highest.
+        sounds.play(`giggle ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1.8, 1.4 - 0.16 * height, struck);
+        sounds.play('twinkle', 0.8, 1, struck);
+        burstAt({ ...foot, y: foot.y + height * 0.55 }, 30);
+      } else sounds.play('blast', 2.2, 1.25 - 0.12 * height, struck);
       return struck;
     },
     draw(seconds, player, hurt) {
@@ -182,7 +191,10 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
             inUnits(foe.at, at);
             // The bigger, the deeper and the louder.
             const deep = (1.75 / foe.height) ** 0.95;
-            if (told.kind === 'steps') sounds.play('tread', 0.55 * foe.height ** 0.8, 1.45 * deep, at);
+            if (told.kind === 'steps') {
+              // Friendly ones go on tiptoe.
+              if (!isFriendly) sounds.play('tread', 0.35 * foe.height ** 0.6, 1.45 * deep, at, STEPS_FALL);
+            }
             else if (told.kind === 'shoots') {
               if (isFriendly) sounds.play('pop', 1, 0.75, at);
               else sounds.play('thump', 1.1, 1.3 * deep, at);

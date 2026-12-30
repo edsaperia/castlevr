@@ -2,11 +2,11 @@
 import * as THREE from 'three';
 import { effect, rateOf } from '../sounds/effects';
 import { DRAINS } from './clouds';
-import { aww, blast, crack, CRACKLE_RATE, fizz, found, oof, pop, pouring, round, spinUp, thump, tread, twinkle } from './crackle';
+import { aww, blast, crack, CRACKLE_RATE, fizz, found, giggle, oof, pop, pouring, round, spinUp, thump, tread, twinkle } from './crackle';
 import { SPINS } from './foes';
 import { METRES_PER_UNIT } from '../scale';
 
-export type Sound = 'thunder' | 'pouring' | 'crack' | 'blast' | 'tread' | 'thump' | 'spinUp' | 'round' | 'fizz' | 'found' | 'pop' | 'twinkle' | 'oof 0' | 'oof 1' | 'oof 2' | 'aww 0' | 'aww 1' | 'aww 2';
+export type Sound = 'thunder' | 'pouring' | 'crack' | 'blast' | 'tread' | 'thump' | 'spinUp' | 'round' | 'fizz' | 'found' | 'pop' | 'twinkle' | 'oof 0' | 'oof 1' | 'oof 2' | 'aww 0' | 'aww 1' | 'aww 2' | 'giggle 0' | 'giggle 1' | 'giggle 2';
 
 export function createSounds() {
   let audio: AudioContext | undefined;
@@ -20,7 +20,7 @@ export function createSounds() {
       if (out) return;
       out = new DynamicsCompressorNode(audio);
       out.connect(audio.destination);
-      const made: Record<Sound, Float32Array> = { thunder: effect('thunder', 0), pouring: pouring(DRAINS + 0.3), crack: crack(), blast: blast(), tread: tread(), thump: thump(), spinUp: spinUp(SPINS + 0.2), round: round(), fizz: fizz(), found: found(), 'oof 0': oof(0), 'oof 1': oof(1), 'oof 2': oof(2), 'aww 0': aww(0), 'aww 1': aww(1), 'aww 2': aww(2), pop: pop(), twinkle: twinkle() };
+      const made: Record<Sound, Float32Array> = { thunder: effect('thunder', 0), pouring: pouring(DRAINS + 0.3), crack: crack(), blast: blast(), tread: tread(), thump: thump(), spinUp: spinUp(SPINS + 0.2), round: round(), fizz: fizz(), found: found(), 'oof 0': oof(0), 'oof 1': oof(1), 'oof 2': oof(2), 'aww 0': aww(0), 'aww 1': aww(1), 'aww 2': aww(2), 'giggle 0': giggle(0), 'giggle 1': giggle(1), 'giggle 2': giggle(2), pop: pop(), twinkle: twinkle() };
       for (const [name, samples] of Object.entries(made) as [Sound, Float32Array][]) {
         const buffer = audio.createBuffer(1, samples.length, name === 'thunder' ? rateOf('thunder') : CRACKLE_RATE);
         buffer.getChannelData(0).set(samples);
@@ -36,14 +36,14 @@ export function createSounds() {
       ear.setFromMatrixPosition(head.matrixWorld);
       right.setFromMatrixColumn(head.matrixWorld, 0).normalize();
     },
-    /** With a place it is heard from there, and fainter the further off. */
-    play(name: Sound, gain: number, playbackRate = 1, at?: THREE.Vector3) {
+    /** With a place it is heard from there, and fainter the further off: how fast is told by the metres at which half is left, and a power. */
+    play(name: Sound, gain: number, playbackRate = 1, at?: THREE.Vector3, [half, falls]: readonly [number, number] = [7, 1.3]) {
       const buffer = sounds.get(name);
       if (!audio || !out || !buffer) return;
       let pan = 0;
       if (at) {
         const far = beside.subVectors(at, ear).length() * METRES_PER_UNIT;
-        gain /= 1 + (far / 7) ** 1.3;
+        gain /= 1 + (far / half) ** falls;
         pan = 0.85 * beside.normalize().dot(right);
       }
       const source = new AudioBufferSourceNode(audio, { buffer, playbackRate });

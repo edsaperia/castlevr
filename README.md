@@ -6,14 +6,15 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
 - **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
 - **Right stick:** turn, faster the further you push it.
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
-  A cloud gives three bolts, and you can hold twelve. Point anywhere else to let a bolt go.
+  A cloud gives three bolts, and you can hold twelve. Point anywhere else to let a bolt go. Each bolt that you hold is a thin arc between
+  your hands.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off.
 
 Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
 
 Mechs come for you, three at the most. They start out of your sight and keep their distance. Most lob slow shells at where you stand; two
 kinds have miniguns, which take a while to spin up and turn slowly. One bolt breaks one up. Being hit shows red and hurts nothing but
-your pride. Friendly ones do all the same with hearts, and the red is pink.
+your pride. Friendly ones do all the same with hearts, and the red is pink. A bolt makes them fall to bits in a giggle.
 
 A day and a night pass in three minutes.
 

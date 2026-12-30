@@ -22,8 +22,8 @@ const BETWEEN_SHOTS = 0.45;
 /** How fast the light of a bolt falls off: a little slower than in life, or only the nearest stones would show it. */
 const FALLS = 1.4;
 /** The arcs that there can be at once. */
-const ARCS = { pouring: [0, 5], left: [5, 10], right: [10, 11], shot: [11, 13], struck: [13, 19], teased: [19, 29] } as const;
-const MOST_ARCS = 29;
+const ARCS = { pouring: [0, 5], left: [5, 10], right: [10, 11], shot: [11, 13], struck: [13, 19], teased: [19, 29], held: [29, 29 + MOST_BOLTS] } as const;
+const MOST_ARCS = ARCS.held[1];
 
 /** A clump of balls whose edges fade, so that together they look soft. */
 function cloudGeometry(): THREE.BufferGeometry {
@@ -119,7 +119,7 @@ export function createStorm({ placeOne, isLost, canSee, strikes, glows, sounds, 
   // The light of the bolts themselves, one lamp by the hand and one at the far end, strongest on what is near. They are always there:
   // another lamp would have every material built again.
   const [nearLamp, farLamp] = [0, 1].map(() => new THREE.PointLight(0xffffff, 0, 0, FALLS));
-  const arcs = createArcs(MOST_ARCS);
+  const arcs = createArcs(MOST_ARCS, ARCS.held[0]);
   object.add(nearLamp, farLamp, arcs.object);
 
   const hands: Hand[] = [];
@@ -225,7 +225,34 @@ export function createStorm({ placeOne, isLost, canSee, strikes, glows, sounds, 
     glows.add(middle, metres(CLOUD_RADIUS * 2.6), BLOOM, 0.75);
     glows.add(middle, metres(CLOUD_RADIUS * 1.2), BLOOM, 0.8);
   }
-  /** While any is held, a little of it plays round the hands. */
+  /** How much of each bolt that is held is seen, from 0 to 1, and how far they have all gone round. */
+  const seen = Array.from({ length: MOST_BOLTS }, () => 0);
+  let round = 0;
+  const [along, side, over, bow, other] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  /** A thin quiet arc from hand to hand for each bolt that is held, side by side like the strings of a cat's cradle. */
+  function drawBolts(one: Hand, two: Hand, seconds: number) {
+    one.pointer.getWorldPosition(palm);
+    two.pointer.getWorldPosition(other);
+    along.subVectors(other, palm);
+    const long = along.length();
+    side.crossVectors(along, over.set(0, 1, 0));
+    // With one hand right over the other, any way across will do.
+    if (side.length() < long * 0.05) side.set(long, 0, 0);
+    side.normalize();
+    over.crossVectors(side, along).normalize();
+    round += seconds * 0.35;
+    each(ARCS.held, (a, k) => {
+      const wanted = Math.min(1, Math.max(0, power - k + 0.001));
+      seen[k] += (wanted - seen[k]) * Math.min(1, seconds * 8);
+      if (seen[k] < 0.02) return;
+      // The first few near the middle, and the rest round them, evenly.
+      const [angle, out] = [round + k * 2.4, long * 0.055 * Math.sqrt(k + 1.2)];
+      bow.copy(side).multiplyScalar(out * Math.cos(angle)).addScaledVector(over, out * Math.sin(angle));
+      arcs.draw(a, palm, other, { stray: long * 0.15, bright: 0.34 * seen[k], start: 0.2, end: 0.2, bow });
+    });
+    for (const at of [palm, other]) glows.add(at, metres(0.05 + 0.05 * (power / MOST_BOLTS)), BLOOM, 0.4 * Math.min(1, power));
+  }
+  /** With one hand alone, a little of what is held plays round it. */
   function drawHeld(hand: Hand, a: number) {
     hand.pointer.getWorldPosition(palm);
     const share = power / MOST_BOLTS;
@@ -313,11 +340,14 @@ export function createStorm({ placeOne, isLost, canSee, strikes, glows, sounds, 
       nearLamp.intensity = near * unit ** FALLS;
       farLamp.intensity = far * unit ** FALLS;
 
+      const isThere = ({ gamepad, pointer }: Hand) => gamepad !== undefined && pointer.visible;
+      const hasBoth = hands.length > 1 && hands.every(isThere);
+      if (hasBoth) drawBolts(hands[0], hands[1], seconds);
       const aimed = new Set<Cloud>();
       for (const hand of hands) {
-        const isHeld = !isStill && hand.gamepad !== undefined && hand.pointer.visible;
+        const isHeld = !isStill && isThere(hand);
         const isPouring = pour?.hand === hand;
-        hand.orb.scale.setScalar(1 + 1.5 * (power / MOST_BOLTS) + (isPouring ? 0.5 : 0));
+        hand.orb.scale.setScalar(1 + 0.5 * (power / MOST_BOLTS) + (isPouring ? 0.5 : 0));
         const cloud = isHeld && !isPouring ? pointedAt(hand) : undefined;
         if (cloud && !aimed.has(cloud)) {
           if (!teased.has(cloud)) buzz(hand, 0.35, 60);
@@ -325,7 +355,7 @@ export function createStorm({ placeOne, isLost, canSee, strikes, glows, sounds, 
           aimed.add(cloud);
         }
         hand.ray.material.opacity = cloud || power >= 0.99 ? 0.8 : 0.2;
-        if (isHeld && power >= 0.99 && !isPouring) drawHeld(hand, (hand === hands[0] ? ARCS.left : ARCS.right)[0]);
+        if (isHeld && !hasBoth && power >= 0.99 && !isPouring) drawHeld(hand, (hand === hands[0] ? ARCS.left : ARCS.right)[0]);
       }
       teased = aimed;
       const [first] = aimed;

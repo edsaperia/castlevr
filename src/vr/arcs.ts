@@ -9,13 +9,16 @@ const RESHAPED = 0.06;
 /** Half the thread of a plain arc, and half of the bloom round it, in metres. */
 const THREAD = 0.004;
 const BLOOM = 0.2;
+/** A calm arc takes a new shape less often, and darts into it. */
+const CALMLY = 0.16;
+const GLIDES = 22;
 /** Shapes that can linger at once, how many seconds one does, and half the width of one, in metres. */
 const GHOSTS = 24;
 const LINGERS = 1.6;
 const GHOST_WIDTH = 0.035;
 
 /** How one arc looks. `stray` is how far it wanders from a straight line; the widths are at its start and end, against a plain one of 1. */
-export interface Look { stray: number; bright: number; start: number; end: number }
+export interface Look { stray: number; bright: number; start: number; end: number; /** Which way its middle is bowed out, and how far. */ bow?: THREE.Vector3 }
 
 /** A band along `count` lines of so many corners, all in one draw: each corner twice, with the corners before and after it. */
 function bandGeometry(count: number) {
@@ -109,7 +112,8 @@ function createGhosts() {
   };
 }
 
-export function createArcs(most: number) {
+/** Those from `calm` on are quiet ones, that dart from shape to shape. */
+export function createArcs(most: number, calm = most) {
   const band = bandGeometry(most);
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -148,7 +152,8 @@ export function createArcs(most: number) {
   object.add(mesh, ghosts.mesh);
 
   const corner = () => new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
-  const jags = Array.from({ length: most }, () => ({ age: Math.random() * RESHAPED, by: Array.from({ length: STEPS + 1 }, () => new THREE.Vector3()) }));
+  const shape = () => Array.from({ length: STEPS + 1 }, () => new THREE.Vector3());
+  const jags = Array.from({ length: most }, (_, a) => ({ age: Math.random() * RESHAPED, by: shape(), next: a < calm ? undefined : shape() }));
   /** Each half is bent at its middle, by half as much as the whole was. */
   function reshape(by: THREE.Vector3[]) {
     by[0].set(0, 0, 0);
@@ -169,6 +174,14 @@ export function createArcs(most: number) {
       isShown.fill(false);
       return jags.map((jag) => {
         jag.age += seconds;
+        if (jag.next) {
+          if (jag.age > CALMLY) {
+            jag.age = Math.random() * CALMLY * 0.4;
+            reshape(jag.next);
+          }
+          for (const [i, one] of jag.by.entries()) one.lerp(jag.next[i], Math.min(1, seconds * GLIDES));
+          return false;
+        }
         if (jag.age < RESHAPED) return false;
         jag.age = Math.random() * RESHAPED * 0.4;
         reshape(jag.by);
@@ -178,7 +191,10 @@ export function createArcs(most: number) {
     /** `ghost` is how bright an afterimage this shape of it leaves, if any. */
     draw(a: number, from: THREE.Vector3, to: THREE.Vector3, look: Look, ghost = 0) {
       isShown[a] = true;
-      corners.forEach((one, i) => one.lerpVectors(from, to, i / STEPS).addScaledVector(jags[a].by[i], look.stray));
+      corners.forEach((one, i) => {
+        one.lerpVectors(from, to, i / STEPS).addScaledVector(jags[a].by[i], look.stray);
+        if (look.bow) one.addScaledVector(look.bow, Math.sin((i / STEPS) * Math.PI));
+      });
       if (ghost) ghosts.leave(corners, look, ghost);
       band.write(a, corners, (part) => THREE.MathUtils.lerp(look.start, look.end, part), look.bright);
     },
