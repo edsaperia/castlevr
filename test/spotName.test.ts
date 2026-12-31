@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { WIDTHS } from '../src/endless/settings';
+import { GENERATION, WIDTHS } from '../src/endless/settings';
 import { createSharpness } from '../src/vr/sharpness';
 import { nameOf, SEEDS, spotOf } from '../src/vr/spotName';
 import { WORDS } from '../src/vr/words';
 
 describe('the name of a spot', () => {
-  it('is three words up to two kilometres along, and says where that was', () => {
+  it('is three words up to a kilometre along, and says where that was', () => {
     expect(new Set(WORDS.map((word) => word.slice(0, 4))).size).toBe(2048);
     for (let k = 0; k < 400; k++) {
-      const spot = { seed: (k * 977) % SEEDS, width: WIDTHS[k % 4], far: (k * 37) % 2040, x: ((k * 13) % 104) - 52, up: ((k % 7) - 2) * 6, turn: ((k % 8) / 8) * 2 * Math.PI };
+      const spot = { seed: (k * 977) % SEEDS, width: WIDTHS[k % 4], far: (k * 37) % 1020, x: ((k * 13) % 104) - 52, up: ((k % 7) - 2) * 6, turn: ((k % 8) / 8) * 2 * Math.PI };
       const name = nameOf(spot)!;
       expect(name.split(' ')).toHaveLength(3);
       const got = spotOf(name)!;
@@ -18,6 +18,11 @@ describe('the name of a spot', () => {
       expect(Math.abs(got.x - spot.x)).toBeLessThanOrEqual(3.75);
     }
     expect(nameOf({ seed: 3, width: 108, far: 30000, x: 0, up: 0, turn: 0 })!.split(' ')).toHaveLength(4);
+  });
+  it('tells which generation of bridges it is from', () => {
+    const spot = { seed: 7, width: 108, far: 420, x: 0, up: 0, turn: 0 };
+    expect(spotOf(nameOf(spot)!)!.generation).toBe(GENERATION);
+    for (let back = 1; back < Math.min(8, GENERATION + 1); back++) expect(spotOf(nameOf(spot, GENERATION - back)!)!.generation).toBe(GENERATION - back);
   });
   it('can be read from the first letters, and is nothing for what is no name', () => {
     const name = nameOf({ seed: 7, width: 108, far: 420, x: 12, up: 6, turn: 0 })!;

@@ -5,6 +5,7 @@ import { eyesUsedTo } from '../lighting/shaft';
 import { createWindowLights } from '../lighting/windowLights';
 import type { MaterialLibrary } from '../materials/library';
 import { createSharpness } from './sharpness';
+import { GENERATION } from '../endless/settings';
 import { nameOf, SEEDS, spotOf } from './spotName';
 import { numberAt, START } from '../endless/layout';
 import { createFlicker } from '../props/candles';
@@ -372,6 +373,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       bridge.settle();
       stoodOn = number;
       goTo(bridge.entryOf(number), true);
+      let isOlder = false;
       if (named && !isSame && !wasNamed) {
         wasNamed = true;
         const at = { x: named.x, y: bridge.baseAt(number) + named.up, z: START - named.far };
@@ -379,9 +381,11 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
         const farOf = (one: Place) => Math.hypot(one.x - at.x, (one.y - at.y) * 2.5, one.z - at.z);
         goTo(bridge.world.spots.reduce((best, one) => (one.size > -2 && farOf(one) < farOf(best) ? one : best)));
         turn(named.turn);
+        isOlder = named.generation !== GENERATION;
       }
       skies = { from: bridge.skyOn(number), to: bridge.skyOn(number), part: 1 };
-      if (!isSame) hoard.tell('The endless bridge', bridge.factionsAt(place).map(({ name }) => name).join(' & '));
+      if (isOlder) hoard.tell('This spot is from an older version', 'It may look different now');
+      else if (!isSame) hoard.tell('The endless bridge', bridge.factionsAt(place).map(({ name }) => name).join(' & '));
     });
   }
   const toCastle = () => travel(() => {}, () => true, () => {
