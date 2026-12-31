@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest';
-import { PATH } from '../src/endless/builder';
 import { partOf } from '../src/endless/layout';
 import { sections } from './endlessSections';
 
-it('closes every cliff that comes down to the pavement at an end of wild country', () => {
+it('closes every cliff that comes down at an end of wild country', () => {
   const told: string[] = [];
   let looked = 0;
   // The first of these had a hole in its cliff that one saw the sky through.
@@ -11,8 +10,8 @@ it('closes every cliff that comes down to the pavement at an end of wild country
     if (partOf(seed, number).theme !== 'wild') continue;
     const [made] = sections(seed, 60, number, 1);
     const { long, climb } = partOf(seed, number);
-    for (const [z, y, way] of [[-PATH, 0, -1], [-long + PATH, climb, 1]] as const) {
-      // Triangles that are just over the pavement's edge, or stand in it.
+    for (const [z, y, way] of [[0, 0, -1], [-long, climb, 1]] as const) {
+      // Triangles that are just over the border, or stand on it.
       const near: number[][][] = [];
       const ground: number[][][] = [];
       for (const { name: own, attributes, index } of made.lots) {
@@ -23,7 +22,7 @@ it('closes every cliff that comes down to the pavement at an end of wild country
           if (Math.max(...zs) > -1.2 && Math.min(...zs) < 7) { near.push(corners); if (own === 'Meadow grass') ground.push(corners); }
         }
       }
-      // One who stands on the pavement and looks level into it at every metre sees something, not far under the ground's own height there.
+      // One who stands at the border and looks level into it at every metre sees something, not far under the ground's own height there.
       for (let x = -made.width / 2 + 2; x < made.width / 2 - 2; x += 1) {
         looked++;
         const top = Math.max(-Infinity, ...ground.map((c) => heightIn(c, x + 0.013, z + way * 0.4)));

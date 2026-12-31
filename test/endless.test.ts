@@ -21,7 +21,7 @@ describe('the endless bridge', () => {
     expect(JSON.stringify(makeSection({ ...order, seed: 6 }, {}).solids)).not.toBe(JSON.stringify(a.solids));
   }, 20_000);
   it('can be as narrow or as wide as asked', () => {
-    expect([fitWidth(60), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([60, WIDTH.least, WIDTH.most, 60]);
+    expect([fitWidth(60), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([60, WIDTH.least, WIDTH.most, WIDTH.usual]);
     for (const width of [24, 60, 120]) {
       const [one] = sections(2, width, 1, 1);
       const [least, most] = [Math.min(...one.solids.map(({ x0 }) => x0)), Math.max(...one.solids.map(({ x1 }) => x1))];

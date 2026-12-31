@@ -166,7 +166,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       const high = [3, 2.2, 1.6].find((y) => !world.isSolid(foot.x + out * Math.cos(angle), foot.y + y, foot.z + out * Math.sin(angle), 0.4));
       if (high) storm.put({ x: foot.x + out * Math.cos(angle), y: foot.y + high + 0.2 * k, z: foot.z + out * Math.sin(angle) });
     }
-  });
+  }, (left) => hoard.tell('Factory destroyed', left ? `${left} more ${left === 1 ? 'works' : 'work'} in this castle` : 'No more mechs are made here'));
   const hoard = createHoard(glows, sounds, camera, place);
   const eye = new THREE.Vector3();
   const ahead = new THREE.Vector3();
@@ -611,7 +611,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
         try { localStorage.setItem(BEST, String(best)); } catch { /* Then it is forgotten. */ }
         // Whoever was left upstairs shoots after them.
         const guards = hunt.foes.guardsOf(bridge.castleOf(number));
-        if (bridge.isLeft(number) && mood !== 'off') hoard.tell(guards ? `${guards} ${guards === 1 ? 'guard' : 'guards'} left upstairs` : 'The castle is cleared', guards ? 'Mind your back' : 'Nobody is left to shoot after you');
+        const left = hunt.foes.worksOf(bridge.castleOf(number));
+        if (bridge.isLeft(number) && mood !== 'off' && left) hoard.tell(`${left} ${left === 1 ? 'factory' : 'factories'} left working`, 'Mechs will come after you until the next castle');
+        else if (bridge.isLeft(number) && mood !== 'off') hoard.tell(guards ? `${guards} ${guards === 1 ? 'guard' : 'guards'} left upstairs` : 'The castle is cleared', guards ? 'Mind your back' : 'Nobody is left to shoot after you');
         if (bridge.isGate(number)) {
           const two = bridge.factionsAt(place);
           const known = two.map((one) => one.known).join('; ');

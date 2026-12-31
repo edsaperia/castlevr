@@ -8,6 +8,7 @@ import { createFoes, FALLS_APART, GUNS, muzzleOf, strideOf, type Foe, type FoeKi
 import type { Glows } from './glows';
 import { createHearts } from './hearts';
 import type { Sounds } from './sounds';
+import { createWorksShown } from './works';
 
 const SHOT = new THREE.Color(1, 0.32, 0.08);
 const FIRE = [new THREE.Color(1, 0.75, 0.4), new THREE.Color(1, 0.3, 0.06), new THREE.Color(0.35, 0.05, 0.02)];
@@ -61,7 +62,8 @@ export interface Hunt {
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
 }
 
-export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D, felled: (at: Place, height: number) => void): Hunt {
+export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D, felled: (at: Place, height: number) => void, ruined: (left: number) => void = () => {}): Hunt {
+  const machines = createWorksShown(glows);
   let world: World = LABYRINTH;
   let paintAt: ((at: Place, which: 0 | 1) => HuntFaction | undefined) | undefined;
   // Those with barrels that go round have miniguns, and the rest lob shells.
@@ -104,7 +106,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
   red.frustumCulled = false;
   red.renderOrder = 20;
   head.add(red);
-  object.add(hearts.object);
+  object.add(hearts.object, machines.object);
   let hurtFor = 0;
   let sinceOof = OOFS;
   const sparks: { at: THREE.Vector3; age: number; size: number }[] = [];
@@ -204,11 +206,25 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     },
     befriend(friendly) { isFriendly = friendly; },
     isAimedAt(from, direction) {
-      return foes.hitBy({ x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT }, direction) !== undefined;
+      const place = { x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT };
+      if (foes.hitBy(place, direction)) return true;
+      const hit = foes.worksHitBy(place, direction);
+      return hit !== undefined && hit.far <= (world.strikes(place, direction)?.far ?? Infinity) + 0.2;
     },
     strike(from, direction, farthest) {
       const place = { x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT };
       const hit = foes.hitBy(place, direction);
+      const machine = foes.worksHitBy(place, direction);
+      if (machine && machine.far < (hit?.far ?? Infinity) && metres(machine.far - 0.2) <= farthest) {
+        const struck = from.clone().addScaledVector(direction, metres(machine.far));
+        const { at: foot, key, castle } = machine.works;
+        machines.jolt(key);
+        if (!foes.hitWorks(machine.works)) { sounds.play(isFriendly ? 'pop' : 'thump', 2, 0.6, struck); return struck; }
+        for (const by of [-1.6, 0, 1.6]) felled({ x: foot.x + by, y: foot.y + 5, z: foot.z + by / 2 }, 1);
+        if (isFriendly) { sounds.play('twinkle', 1.2, 0.8, struck); burstAt({ ...foot, y: foot.y + 3 }, 60); } else sounds.play('blast', 3, 0.55, struck);
+        ruined(foes.worksOf(castle));
+        return struck;
+      }
       if (!hit || metres(hit.far) > farthest) return undefined;
       foes.breakUp(hit.foe, { x: direction.x, y: direction.y, z: direction.z });
       const struck = from.clone().addScaledVector(direction, metres(hit.far));
@@ -301,6 +317,9 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           }
         }
       }
+      const made = foes.takeMade();
+      if (made) sounds.play(isFriendly ? 'pop' : 'thump', 0.9, 0.5, machines.open(made, world.works?.() ?? []));
+      machines.draw(seconds, world.works?.() ?? [], foes.leftOf, isFriendly);
       hearts.begin(head);
       for (const [k, shot] of foes.shots.entries()) {
         inUnits(shot.at, at);

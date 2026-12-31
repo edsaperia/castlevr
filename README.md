@@ -35,6 +35,7 @@ With each castle a new land begins, to the next castle's gate. The seasons follo
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.
 Its factions fight in their own ways too: snipers with one long shot over 200 m, short-ranged ones that dash and leap at you, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
 They defend their castle: some come out of its gates towards you, and others stand on its balconies and walkways and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
+In its halls, courts and cellars stand factories that keep making more, each up to the size that finds its way out from there. Three bolts destroy one; those left working send mechs after you until you are at the next castle.
 
 The longer gaps have wild country in them: woods of crooked trees, rocks, bushes and tall grass, on ground that is never the same twice, with hills, valleys,
 cliffs, giant steps, or ways side by side at different heights, and streams that find their way down over it and fall over its cliffs.
@@ -42,7 +43,7 @@ cliffs, giant steps, or ways side by side at different heights, and streams that
 Elsewhere the ground goes up and down too: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
 several levels, some are left a storey higher or lower than they are entered, and from their upper floors covered wings lead out over the gardens.
 
-The pause also sets its width, from 36 to 108 m. For any other from 24 to 120 m, or to see the same bridge again, open
+The pause also sets its width, from 36 to 108 m; it is 108 m to begin with. For any other from 24 to 120 m, or to see the same bridge again, open
 `https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
 
 What comes next is in [BACKLOG.md](BACKLOG.md).

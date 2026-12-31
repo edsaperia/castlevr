@@ -26,8 +26,8 @@ const STAYS = [60, 120] as const;
 const COMES = 2.5;
 const PUFFS = 0.9;
 /** How far round from a cloud a hand can point, and still mean it: this much, or some way past its edge if it is near. */
-const POINTED_WITHIN = Math.PI / 26;
-const PAST_EDGE = 1.35;
+const POINTED_WITHIN = Math.PI / 15;
+const PAST_EDGE = 2.2;
 
 /** `placeOne` thinks of a place for one, given where the others are, or of none. */
 export function createClouds(rng: Rng, placeOne: (others: readonly Spot[]) => Spot | undefined) {

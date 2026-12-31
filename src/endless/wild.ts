@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { hash01 } from '../materials/noise';
 import type { Rgb } from '../maze/plan';
-import { box, turned } from '../props/parts';
-import { LEAVES, PATH, PARAPET, THICK, type Builder } from './builder';
+import { turned } from '../props/parts';
+import { LEAVES, PARAPET, THICK, type Builder } from './builder';
 import { drawnOut, layField, sheet, sideParapet, spill } from './ground';
 import { nearestOf, terrainOf } from './terrain';
 
@@ -113,10 +113,10 @@ function tuft(b: Builder, x: number, z: number, y: number, tall: number, isFern:
   b.shape('Dyed', shape, { tint, isFine: true, shadow: false, sky: 0.9 });
 }
 
-/** The whole of a section but for the pavement at its ends, from 0 to `climb`. It gives how far down it goes. */
+/** The whole of a section, from 0 to `climb`: there is no pavement at its ends, for wild country to go on into the next. It gives how far down it goes. */
 export function wild(b: Builder, width: number, climb: number): number {
   const half = width / 2;
-  const [z1, z0] = [-PATH, -b.long + PATH];
+  const [z1, z0] = [0, -b.long];
   const long = z1 - z0;
   const land = terrainOf({ rng: b.rng, half, z0, z1, climb });
   const { across, along, heights, topOf, isCliff, heightAt: groundAt, stream, trails } = land;
@@ -325,9 +325,5 @@ export function wild(b: Builder, width: number, climb: number): number {
     tuft(b, at.x, at.z, at.y, isFern ? b.between(0.6, 1) : b.between(0.6, 1.35), isFern, mixed(isFern ? mixed(leaf, 0.9) : straw, b.between(0.75, 1.1)));
   }
   // The pavement goes down to the arches at both ends.
-  for (const [from, to, y] of [[0, -PATH, 0], [z0, z0 - PATH, climb]]) {
-    if (y - THICK > bottom + 0.05) b.shape('Rubble wall', box(width, y - THICK - bottom, PATH, 0, (y - THICK + bottom) / 2, (from + to) / 2), { shadow: false });
-    for (const side of [-1, 1]) b.parapet(side * (half - PARAPET.thick / 2), from, side * (half - PARAPET.thick / 2), to, y);
-  }
   return bottom;
 }

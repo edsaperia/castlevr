@@ -211,6 +211,47 @@ function pieces(b: Builder, climb: number, side: Side | undefined, hasWings: boo
   return found.map(({ kind, long, from, to, isFore }) => ({ kind, isFore, z1: z, z0: (z -= long), y1: from, y0: to }));
 }
 
+/** So broad are the strips that ground is parted in at least, each with heights and places of its own; and so long, for that to be worth it. */
+const STRIPS = { broad: 24, long: 22 };
+interface Strip { x0: number; x1: number; runs: Piece[] }
+/** Parts the ground between two places, from one height to another, in strips side by side. They meet at both ends, and now and then on the way. */
+function stripsOf(b: Builder, half: number, { z1, z0, y1, y0 }: Run): Strip[] {
+  const many = Math.min(4, Math.floor((2 * half) / STRIPS.broad));
+  if (many < 2 || z1 - z0 < STRIPS.long) return [];
+  // Of different breadths.
+  const shares = Array.from({ length: many }, () => b.between(0.6, 1.4));
+  const all = shares.reduce((sum, one) => sum + one, 0);
+  const spare = 2 * half - many * STRIPS.broad * 0.75;
+  let x = -half;
+  let last = NaN;
+  return shares.map((share, k) => {
+    const x0 = x;
+    x = k === many - 1 ? half : Math.round(x + STRIPS.broad * 0.75 + (spare * share) / all);
+    const long = z1 - z0;
+    const could = [-6, -4.5, -3, 0, 3, 4.5, 6].flatMap((p) => [y1 + p, y0 + p]).filter((y, n, list) => list.indexOf(y) === n && runOf(y1, y) + runOf(y, y0) <= long - 9 && Math.abs(y - last) > 1.2);
+    const y = could.length ? b.pick(could) : y1;
+    last = y;
+    // Its stairs are not in line with those beside it, where there is room for that.
+    const [up, down] = [runOf(y1, y), runOf(y, y0)];
+    const left = long - up - down;
+    const lead = left > 24 ? b.pick([0, 0, left * 0.3]) : 0;
+    const tail = left - lead > 24 ? b.pick([0, 0, (left - lead) * 0.35]) : 0;
+    const runs: Piece[] = [];
+    let z = z1;
+    const add = (kind: Piece['kind'], by: number, from: number, to: number) => { if (by > 0.01) runs.push({ kind, z1: z, z0: (z -= by), y1: from, y0: to }); };
+    // On the level there is only the one terrace.
+    if (up < 0.01 && down < 0.01) add('terrace', long, y, y);
+    else {
+      add('terrace', up > 0.01 ? lead : 0, y1, y1);
+      add('steps', up, y1, y);
+      add('terrace', left - (up > 0.01 ? lead : 0) - (down > 0.01 ? tail : 0), y, y);
+      add('steps', down, y, y0);
+      add('terrace', down > 0.01 ? tail : 0, y0, y0);
+    }
+    return { x0, x1: x, runs };
+  });
+}
+
 /** Open ground, from 0 at its start to `climb` at its end, with the wings of the castles beside it, at its start and at its end. It gives how low it goes. */
 function land(b: Builder, width: number, climb: number, side: Side | undefined, [near, far]: readonly [readonly Wing[], readonly Wing[]], beside: Solid[]): number {
   const half = width / 2;
@@ -218,8 +259,14 @@ function land(b: Builder, width: number, climb: number, side: Side | undefined, 
   // Those of two castles near each other meet, and the others come down by stairs.
   const isJoined = side === 'both' && whole < JOINED;
   const meets = (one: Wing) => isJoined && [near, far].every((list) => list.some(({ x }) => Math.abs(x - one.x) < 0.1));
-  const all = pieces(b, climb, side, near.length + far.length > 0, [...near, ...far].some((one) => !meets(one)));
-  const low = Math.min(0, climb, ...all.flatMap(({ kind, y1, y0 }) => { const least = Math.min(y1, y0); return kind === 'dale' ? [least - 6] : [least]; }));
+  const planned = pieces(b, climb, side, near.length + far.length > 0, [...near, ...far].some((one) => !meets(one)));
+  // What lies beyond the terraces before castles is parted in strips, more often than not.
+  const fores = planned.flatMap(({ isFore }, k) => (isFore ? [k] : []));
+  const [first, past] = !side ? [0, planned.length] : side === 'after' ? [fores[0] + 1, planned.length] : side === 'before' ? [0, fores[0]] : fores.length > 1 ? [fores[0] + 1, fores[1]] : [0, 0];
+  const parted = planned.slice(first, past);
+  const strips = parted.length && b.chance(parted.some(({ kind }) => kind === 'dale') ? 0.6 : 0.9) ? stripsOf(b, half, { z1: parted[0].z1, z0: parted[parted.length - 1].z0, y1: parted[0].y1, y0: parted[parted.length - 1].y0 }) : [];
+  const all = strips.length ? [...planned.slice(0, first), ...planned.slice(past)] : planned;
+  const low = Math.min(0, climb, ...[...all, ...strips.flatMap(({ runs }) => runs)].flatMap(({ kind, y1, y0 }) => { const least = Math.min(y1, y0); return kind === 'dale' ? [least - 6] : [least]; }));
   const bottom = low - THICK;
   const groundAt = (z: number) => { const one = all.find((run) => z <= run.z1 && z >= run.z0); return one ? heightOn(one, z) : z > -whole / 2 ? 0 : climb; };
   // The walkways: out of the castle, and over a hollow from one height to the same again.
@@ -277,6 +324,24 @@ function land(b: Builder, width: number, climb: number, side: Side | undefined, 
       sideParapet(b, edge * (half - PARAPET.thick / 2), one, groundAt, one.kind === 'terrace', lane ? [] : crumbled);
     }
   }
+  const heightIn = ({ runs }: Strip, z: number) => heightOn(runs.find((run) => z <= run.z1 && z >= run.z0) ?? runs[z > runs[0].z1 ? 0 : runs.length - 1], z);
+  strips.forEach((strip, k) => {
+    const [broad, middleAt] = [strip.x1 - strip.x0, (strip.x0 + strip.x1) / 2];
+    b.shift = middleAt;
+    for (const run of strip.runs) {
+      const least = Math.min(run.y1, run.y0);
+      if (least - THICK > bottom + 0.05) b.shape('Rubble wall', box(broad, least - THICK - bottom, run.z1 - run.z0, 0, (least - THICK + bottom) / 2, (run.z0 + run.z1) / 2), { shadow: false });
+      if (run.kind === 'steps') steps(b, broad / 2, run, []); else terraceOf(b, broad / 2, run, [], used);
+      for (const edge of [-1, 1] as const) {
+        const other = strips[k + edge];
+        // Nothing is between it and the next where one can walk across, or where that goes up.
+        const open: [number, number][] = [];
+        if (other) for (let z = run.z1; z > run.z0; z -= 0.5) if (heightOn(run, z - 0.25) - heightIn(other, z - 0.25) < 0.4) { if (open.length && open[open.length - 1][0] === z) open[open.length - 1][0] = z - 0.5; else open.push([z - 0.5, z]); }
+        sideParapet(b, edge * (broad / 2 - PARAPET.thick / 2), run, (z) => heightOn(run, z), run.kind === 'terrace', open);
+      }
+    }
+    b.shift = 0;
+  });
   for (const [z1, z0, y] of [[0, -PATH, 0], [-whole + PATH, -whole, climb]]) {
     if (y - THICK > bottom + 0.05) b.shape('Rubble wall', box(width, y - THICK - bottom, PATH, 0, (y - THICK + bottom) / 2, (z0 + z1) / 2), { shadow: false });
     for (const edge of [-1, 1]) b.parapet(edge * (half - PARAPET.thick / 2), z1, edge * (half - PARAPET.thick / 2), z0, y);
@@ -392,6 +457,20 @@ function spans(b: Builder, width: number) {
   }
 }
 
+/** The ground at an end of a section: paved from side to side by a castle, and elsewhere in some places, with grass and trees between them. */
+function pavement(b: Builder, half: number, { z0, z1 }: Pick<Area, 'z0' | 'z1'>, isWhole: boolean) {
+  if (isWhole) { b.floor('Flagstone floor', { x0: -half, x1: half, z0, z1 }); return; }
+  let isPaved = b.chance(0.5);
+  for (let x0 = -half; x0 < half;) {
+    let x1 = Math.round(x0 + (isPaved ? b.between(5, 10) : b.between(9, 22)));
+    if (x1 > half - 5) x1 = half;
+    b.floor(isPaved ? 'Flagstone floor' : 'Meadow grass', { x0, x1, z0, z1 });
+    if (!isPaved && half > 20) for (const x of spread(x0 + 2, x1 - 2, 6)) if (b.chance(0.35)) b.tree(x, (z0 + z1) / 2, 0, b.between(0.7, 1.1));
+    isPaved = !isPaved;
+    x0 = x1;
+  }
+}
+
 export function buildSection({ seed, number, width, before, after }: Order, spanOf: (name: MaterialName) => number): Section {
   const rng = createRng(deriveSeed(seed, `section ${number}`));
   const { stretch, castle: part, parts, side, theme, long: whole, climb } = partOf(seed, number);
@@ -400,9 +479,10 @@ export function buildSection({ seed, number, width, before, after }: Order, span
   const half = width / 2;
   const gaps: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] };
   // A castle goes on over the borders within it.
-  if (!part) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -PATH, z1: 0 });
+  const isByCastle = (other: number) => other < 0 || partOf(seed, other).castle !== undefined;
+  if (theme !== 'wild' && !part) pavement(b, half, { z0: -PATH, z1: 0 }, theme !== 'land' || isByCastle(number - 1));
   b.lift = climb;
-  if (part === undefined || part === parts - 1) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -whole, z1: -whole + PATH });
+  if (theme !== 'wild' && (part === undefined || part === parts - 1)) pavement(b, half, { z0: -whole, z1: -whole + PATH }, theme !== 'land' || isByCastle(number + 1));
   b.lift = 0;
   const planOf = (of: number) => planCastle(createRng(deriveSeed(seed, `castle ${of}`)), width, stepOf(seed, of), layoutOf(seed).stretch(of).parts);
   let beside: Solid[] = [];

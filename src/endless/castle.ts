@@ -61,6 +61,22 @@ const isOpenAt = (room: Room | undefined, level: number) => !room || level >= ro
 export const walksAt = (room: Room | undefined, level: number) => (!room ? false : level === room.floor || room.galleries.includes(level) || room.floors.includes(level));
 const levelsOf = (room: Room) => [room.floor, ...room.galleries, ...room.floors];
 
+/** What one gets to from the gates, by stairs and through doors: rooms by their number, and levels of them. */
+export function reachOf(rooms: readonly Room[], edges: readonly Edge[], isAllowed: (room: Room, level: number) => boolean = () => true): Set<string> {
+  const doors = new Map<string, string[]>();
+  const starts: string[] = [];
+  const link = (p: string, q: string) => { for (const [from, to] of [[p, q], [q, p]]) doors.set(from, [...(doors.get(from) ?? []), to]); };
+  for (const { a, b, j, doors: levels } of edges) for (const level of levels) {
+    if (a && b) { if (isAllowed(a, level) && isAllowed(b, level)) link(`${rooms.indexOf(a)} ${level}`, `${rooms.indexOf(b)} ${level}`); } else if (!j) starts.push(`${rooms.indexOf((a ?? b)!)} ${level}`);
+  }
+  rooms.forEach((room, k) => { if (room.stairs) for (const level of room.galleries) if (isAllowed(room, level) && isAllowed(room, room.floor)) link(`${k} ${room.floor}`, `${k} ${level}`); });
+  const got = new Set(starts);
+  for (const one of got) for (const next of doors.get(one) ?? []) got.add(next);
+  return got;
+}
+/** So many ways at least lead over each line in a castle that its ground is parted by. */
+const WAYS_OVER = 3;
+
 /** `step` is how many storeys higher one leaves it than one came in. */
 export function planCastle(rng: Rng, width: number, step = 0, parts = 2): CastlePlan {
   const rows = ROWS_EACH * parts;
@@ -77,9 +93,34 @@ export function planCastle(rng: Rng, width: number, step = 0, parts = 2): Castle
     const at = pick(Array.from({ length: long - 1 }, (_, k) => k + 1).flatMap((k) => (k > 1 && long - k > 1 ? [k, k, k, k] : [k])));
     return (isAcross ? [{ ...area, i1: area.i0 + at }, { ...area, i0: area.i0 + at }] : [{ ...area, j1: area.j0 + at }, { ...area, j0: area.j0 + at }]).flatMap(cut);
   };
-  // A hall or a court with broad stairs from side to side takes one from the one ground to the other.
-  const rises = step ? pick([0, 1, 2].map((k) => Math.max(2, rows / 2 - k))) : rows;
-  const areas = step ? [...cut({ i0: 0, i1: across, j0: 1, j1: rises }), ...cut({ i0: 0, i1: across, j0: rises + 2, j1: rows })] : cut({ i0: 0, i1: across, j0: 1, j1: rows });
+  /** So many cells in groups of two or three, and seldom one, from the left to the right. */
+  const grouped = (from: number, to: number): [number, number][] => {
+    const found: [number, number][] = [];
+    for (let i = from; i < to;) { const wide = to - i <= 3 ? to - i : to - i === 4 ? 2 : pick([2, 3, 3]); found.push([i, i + wide]); i += wide; }
+    return found;
+  };
+  // Halls and courts with broad stairs take one from the one ground to the other: side by side, but not in line.
+  const middleOf = pick([0, 1, 2].map((k) => Math.max(2, rows / 2 - k)));
+  const flanks = across < 4 ? [[0, across]] : across < 8 ? [[0, 2 + Math.floor(rng() * (across - 3))]] : [[0, 2 + Math.floor(rng() * 2)]];
+  if (across >= 8) flanks.push([flanks[0][1], across - 2 - Math.floor(rng() * 2)]);
+  if (flanks[flanks.length - 1][1] < across) flanks.push([flanks[flanks.length - 1][1], across]);
+  let before = 0;
+  const climbs = step ? flanks.map(([i0, i1]) => {
+    const at = pick([-2, -1, 0, 1, 2].map((by) => middleOf + by).filter((row) => row >= 2 && row <= rows - 3 && row !== before));
+    before = at;
+    return { i0, i1, at };
+  }) : [];
+  const areas = step ? climbs.flatMap(({ i0, i1, at }) => [...cut({ i0, i1, j0: 1, j1: at }), ...cut({ i0, i1, j0: at + 2, j1: rows })]) : cut({ i0: 0, i1: across, j0: 1, j1: rows });
+  const isHigh = ({ i0, j0 }: Cells) => climbs.some((one) => i0 >= one.i0 && i0 < one.i1 && j0 >= one.at + 2);
+  // From side to side, once in each part of it, there is a line that one seldom crosses on the ground: one goes over it, or under it, or a good way round.
+  const isBefore = ({ j0, j1 }: Cells, line: number) => (j0 + j1) / 2 <= line;
+  const lines = Array.from({ length: parts }, (_, part) => {
+    const could = [2, 3, 4].map((row) => part * ROWS_EACH + row);
+    const good = could.filter((line) => areas.every((area) => (isBefore(area, line) ? area.j1 < rows : area.j0 > 1)));
+    return pick(good.length ? good : could);
+  });
+  const touch = (p: Cells, q: Cells) => (Math.min(p.i1, q.i1) > Math.max(p.i0, q.i0) && (p.j0 === q.j1 || p.j1 === q.j0)) || (Math.min(p.j1, q.j1) > Math.max(p.j0, q.j0) && (p.i0 === q.i1 || p.i1 === q.i0));
+  const isByLine = (area: Cells) => lines.some((line) => areas.some((other) => isBefore(area, line) !== isBefore(other, line) && touch(area, other)));
   const isBroad = ({ i0, i1, j0, j1 }: Cells) => i1 - i0 > 1 && j1 - j0 > 1;
   // One church, in the longest room that is neither too narrow nor too broad for it.
   const church = areas.filter((area) => isBroad(area) && area.i1 - area.i0 <= 3 && area.j1 - area.j0 >= 3).sort((a, b) => (b.j1 - b.j0) / (b.i1 - b.i0) - (a.j1 - a.j0) / (a.i1 - a.i0))[0];
@@ -89,9 +130,11 @@ export function planCastle(rng: Rng, width: number, step = 0, parts = 2): Castle
   const rooms = order.map((area): Room => {
     const [w, d] = [area.i1 - area.i0, area.j1 - area.j0];
     let kind: RoomKind = 'church';
+    // Beside such a line there are stairs up, wherever there is room for them.
+    const isLined = isBroad(area) && isByLine(area);
     if (area !== church) {
       const weights: [RoomKind, number][] = isBroad(area)
-        ? [['court', 4], ['hall', 4], ['great', w <= 3 && d <= 3 ? 3 : 0], ['forest', 0.8], ['storeys', 0.8]]
+        ? [['court', 4], ['hall', 4], ['great', w <= 3 && d <= 3 ? 3 : 0], ['forest', isLined ? 0 : 0.8], ['storeys', isLined ? 0 : 0.8]]
         : [['hall', 1], ['forest', 1.4], ['storeys', 2]];
       const fair = weights.map(([one, weight]) => [one, weight / (1 + 1.5 * (used.get(one) ?? 0))] as const);
       let left = rng() * fair.reduce((sum, [, weight]) => sum + weight, 0);
@@ -107,26 +150,26 @@ export function planCastle(rng: Rng, width: number, step = 0, parts = 2): Castle
     else {
       if (isBroad(area) && kind !== 'church' && chance(0.28)) room.floor = -1;
       if (kind === 'court') room.top = room.floor;
-      const highest = kind === 'church' ? 1 : isBroad(area) ? Math.min(pick([1, 1, 2, 2, 2, 0]), kind === 'court' ? 2 : top - 1) : -1;
+      const highest = kind === 'church' ? 1 : isBroad(area) ? Math.min(pick([1, 1, 2, 2, 2, isLined ? 1 : 0]), kind === 'court' ? 2 : top - 1) : -1;
       for (let level = room.floor + 1; level <= Math.max(highest, isBroad(area) ? room.floor && 0 : -1); level++) room.galleries.push(level);
       if (kind === 'hall' && top === 3) room.floors = [top];
-      if (room.galleries.length && !(kind === 'court' && !room.floor && chance(0.5))) {
+      if (room.galleries.length && !(kind === 'court' && !room.floor && !isLined && chance(0.5))) {
         const way = pick(['n', 's', 'e', 'w'] as const);
         room.stairs = { first: kind === 'church' ? 'side' : 'grand', isTwin: chance(0.5), way: kind === 'church' ? 'n' : way, lane: way === 'n' || way === 's' || kind === 'church' ? pick(['e', 'w'] as const) : pick(['n', 's'] as const) };
       }
     }
-    if (area.j0 >= rises) Object.assign(room, { base: step, floor: room.floor + step, top: room.top + step, galleries: room.galleries.map((level) => level + step), floors: room.floors.map((level) => level + step) });
+    if (isHigh(area)) Object.assign(room, { base: step, floor: room.floor + step, top: room.top + step, galleries: room.galleries.map((level) => level + step), floors: room.floors.map((level) => level + step) });
     return room;
   });
-  if (step) {
+  for (const { i0, i1, at } of climbs) {
     const low = Math.min(0, step);
     const isCourt = chance(0.5);
-    rooms.push({ kind: isCourt ? 'court' : 'hall', i0: 0, i1: across, j0: rises, j1: rises + 2, base: low, floor: low, top: low + (isCourt ? 0 : 4), galleries: [low + 1], floors: [], stairs: { first: 'grand', isTwin: false, isMany: true, way: step > 0 ? 'n' : 's', lane: 'e' } });
+    rooms.push({ kind: isCourt ? 'court' : 'hall', i0, i1, j0: at, j1: at + 2, base: low, floor: low, top: low + (isCourt ? 0 : 4), galleries: [low + 1], floors: [], stairs: { first: 'grand', isTwin: false, isMany: true, way: step > 0 ? 'n' : 's', lane: 'e' } });
   }
-  // The hall behind the gates goes from side to side, but for the corners, which have an upper floor for a wing to start from.
+  // Halls behind the gates, side by side, between the corners, which have an upper floor for a wing to start from.
   const corners = across > 2 ? [0, across - 1] : [chance(0.5) ? 0 : 1];
   for (const i of corners) rooms.push({ kind: 'storeys', i0: i, i1: i + 1, j0: 0, j1: 1, base: 0, floor: 0, top: 4, galleries: [], floors: [1] });
-  rooms.push({ kind: 'hall', i0: corners.includes(0) ? 1 : 0, i1: corners.includes(across - 1) ? across - 1 : across, j0: 0, j1: 1, base: 0, floor: 0, top: 4, galleries: [], floors: [] });
+  for (const [i0, i1] of grouped(corners.includes(0) ? 1 : 0, corners.includes(across - 1) ? across - 1 : across)) rooms.push({ kind: 'hall', i0, i1, j0: 0, j1: 1, base: 0, floor: 0, top: 4, galleries: [], floors: [] });
 
   const at = (i: number, j: number) => rooms.find((room) => i >= room.i0 && i < room.i1 && j >= room.j0 && j < room.j1);
   const edges: Edge[] = [];
@@ -157,17 +200,51 @@ export function planCastle(rng: Rng, width: number, step = 0, parts = 2): Castle
 
   // Doors: most of those that there could be, and at least one between any two rooms at every level.
   const met = new Set<string>();
+  // Each room at an end has a gate, and those on which wings stand now and then.
+  const gated = new Set<Edge>();
+  for (const isFar of [false, true]) {
+    const front = edges.filter(({ isAlongX, a, b, j }) => isAlongX && (!a || !b) && (j > 0) === isFar);
+    const least = Math.min(front.length, 3);
+    for (const room of rooms) { const own = front.filter(({ a, b }) => (a ?? b) === room); if (own.length && (own.length > 1 || chance(0.6))) gated.add(pick(own)); }
+    for (const edge of [...front].sort((p, q) => Math.abs(q.i - across / 2) - Math.abs(p.i - across / 2))) if (front.filter((one) => gated.has(one)).length < least) gated.add(edge);
+  }
+  /** Doors on the ground that a line has closed, and the line. */
+  const closed: { edge: Edge; level: number; line: number }[] = [];
+  const crosses = ({ a, b }: Edge) => (a && b ? lines.find((line) => isBefore(a, line) !== isBefore(b, line)) : undefined);
   for (const edge of edges) {
     const { a, b, isAlongX } = edge;
     if (!a && !b) continue;
-    if (!a || !b) { if (isAlongX) edge.doors = [edge.j ? step : 0, ...(wings[edge.j ? 1 : 0].includes(edge.i) ? [(edge.j ? step : 0) + 1] : [])]; continue; }
+    if (!a || !b) { if (isAlongX) edge.doors = [...(gated.has(edge) ? [edge.j ? step : 0] : []), ...(wings[edge.j ? 1 : 0].includes(edge.i) ? [(edge.j ? step : 0) + 1] : [])]; continue; }
     for (let level = -2; level <= HIGHEST + 1; level++) {
       if (!walksAt(a, level) || !walksAt(b, level)) continue;
       const key = [rooms.indexOf(a), rooms.indexOf(b), level].join();
-      if (met.has(key) && !chance(level > 0 ? 0.5 : isAlongX ? 0.92 : 0.7)) continue;
+      if (met.has(key) && !chance(level > 0 ? 0.75 : isAlongX ? 0.92 : 0.7)) continue;
+      const line = crosses(edge);
+      if (line !== undefined && a.base === b.base && level === a.base) { closed.push({ edge, level, line }); continue; }
       met.add(key);
       edge.doors.push(level);
     }
+  }
+  // Some are opened again, for one to get everywhere, and to have a choice of ways over each line: those far to a side first.
+  const open = (one: typeof closed[number]) => { one.edge.doors.push(one.level); one.edge.doors.sort((p, q) => p - q); closed.splice(closed.indexOf(one), 1); };
+  const aside = ({ edge }: typeof closed[number]) => Math.abs(edge.i + 0.5 - across / 2);
+  closed.sort((p, q) => aside(q) - aside(p));
+  for (;;) {
+    const got = reachOf(rooms, edges);
+    const isMissing = rooms.some((room, k) => levelsOf(room).some((level) => !got.has(`${k} ${level}`)));
+    const next = isMissing ? closed.find(({ edge: { a, b }, level }) => got.has(`${rooms.indexOf(a!)} ${level}`) !== got.has(`${rooms.indexOf(b!)} ${level}`)) : undefined;
+    if (!next) break;
+    open(next);
+  }
+  for (const line of lines) {
+    // A stair leads one way over it, however many doors there are above, and a door on the ground another. In a broad castle there are stairs enough.
+    const ways = () => {
+      const over = edges.filter((edge) => crosses(edge) === line);
+      if (across >= 7) return over.reduce((sum, { doors }) => sum + doors.length, 0) - 1;
+      const stairs = new Set(over.flatMap(({ a, b, doors }) => [a!, b!].filter((room) => isBefore(room, line) && room.stairs && doors.some((level) => level !== room.floor))));
+      return stairs.size + over.filter(({ a, doors }) => doors.includes(a!.base)).length;
+    };
+    for (let one = closed.find((other) => other.line === line); one && ways() < WAYS_OVER; one = closed.find((other) => other.line === line)) open(one);
   }
   return { across, rows, rooms, edges, ends: [0, step], wings };
 }
@@ -407,7 +484,7 @@ export function castle(to: Builder, width: number, seed: number, part: number, b
         const at0 = isAlongX ? mz + (stairs.lane === 'n' ? 1 : -1) * off * cellZ : mx + (stairs.lane === 'e' ? -1 : 1) * off * cellX;
         const long = isAlongX ? area.x1 - area.x0 : area.z1 - area.z0;
         const opposite = { n: 's', s: 'n', e: 'w', w: 'e' } as const;
-        const all: [Way, number][] = stairs.isMany ? Array.from({ length: across }, (_, i) => i).filter((i) => across < 4 || i % 2 === 0).map((i) => [stairs.way, xAt(i + 0.5)]) : (stairs.isTwin && long > 33 ? [stairs.way, opposite[stairs.way]] : [stairs.way]).map((way) => [way, at0]);
+        const all: [Way, number][] = stairs.isMany ? Array.from({ length: room.i1 - room.i0 }, (_, n) => n).filter((n) => room.i1 - room.i0 < 3 || n % 2 === 0).map((n) => room.i0 + n).map((i) => [stairs.way, xAt(i + 0.5)]) : (stairs.isTwin && long > 33 ? [stairs.way, opposite[stairs.way]] : [stairs.way]).map((way) => [way, at0]);
         for (const [way, at] of all) {
           const [x, z] = way === 'n' ? [at, inner.z0 + FLIGHT.run / 2] : way === 's' ? [at, inner.z1 - FLIGHT.run / 2] : way === 'e' ? [inner.x1 - FLIGHT.run / 2, at] : [inner.x0 + FLIGHT.run / 2, at];
           flight(b, x, z, way, broad, FLIGHT.run, floor * RISE, sky, false);

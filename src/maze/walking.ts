@@ -188,7 +188,9 @@ export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: It
 
 /** A castle that is held against the player, by a guard that does not grow, and where they stand: on its upper floors if the player is inside it. */
 export interface Hold { castle: number; /** How long the castle is, in sections. */ parts: number; isInside: boolean; /** Those on a balcony can only come up into it from inside, and those in the rear shoot after whoever has gone by. */ posts: readonly { spot: number; isBalcony: boolean; isRear: boolean }[]; /** Where there is room for a giant to wait, in its halls and courts. */ halls: readonly number[] }
-export interface Defence { gates: readonly number[]; holds: readonly Hold[] }
+/** A machine that mechs come out of, until it is destroyed: where it stands, which way its mouth faces, the spot before that, and the largest size of mech that finds its way out from there. */
+export interface Works { key: string; castle: number; at: Place; turn: number; mouth: number; most: number }
+export interface Defence { gates: readonly number[]; /** Whether the player is in the castle that the gates are of: then they are any place on its ground ahead, and that castle ends at `end`. */ isInside: boolean; end: number; /** The castle that the player is in, or has left last. */ castle: number; holds: readonly Hold[] }
 /** A world to walk, shoot and be hunted in. Its spots may change: one that is gone has a `size` of -2. */
 export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | 'strikes'> {
   readonly spots: readonly Spot[];
@@ -197,6 +199,7 @@ export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | '
   comesHere(at: Place, player: Place): boolean;
   /** Where there is a castle to be defended against a player who is here: the spots inside its gates that mechs come out of, and the castles that are held. */
   defence?(player: Place): Defence;
+  works?(): readonly Works[];
   /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */
   tallest?(player: Place): number;
 }

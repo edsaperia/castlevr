@@ -1,7 +1,8 @@
 // The mechs that hunt the player through the labyrinth: where they come from, how they keep away and when they shoot, as plain
 // numbers. In metres and seconds, with x east, y up and z south. A turn of 0 faces -z, and grows to the left, as a camera's does.
 import { LABYRINTH } from '../maze/space';
-import { SIZES, spotBy, stepsFrom, type Place, type World } from '../maze/walking';
+import { WORKS as WORKS_SIZE } from '../endless/settings';
+import { SIZES, spotBy, stepsFrom, type Place, type Works, type World } from '../maze/walking';
 import type { Rng } from '../rng';
 
 /** Seconds before the first comes. */
@@ -134,6 +135,8 @@ export interface Foe {
   /** Whether it stands guard high up on a castle, and does not leave its post; and whether that is in the rear, to shoot after the player. */
   isPosted: boolean;
   isRear: boolean;
+  /** Whether it comes after the player from the castle behind them. */
+  isHunting: boolean;
   /** Which castle's guard it is one of, if it is: another does not come for it. */
   castle?: number;
   /** Which castle it is the giant of: it waits in a hall there. */
@@ -175,6 +178,11 @@ export const muzzleOf = (foe: Foe, kinds: readonly FoeKind[]): Place => {
 
 /** How far behind the player one is left for good, in metres. */
 const LEFT_BEHIND = 18;
+/** Those from the castle behind come so many steps from the player, this often, and are given up at so many metres. */
+const HUNTS = { from: 14, to: 60, often: 0.35, far: 90 };
+/** How many bolts a machine that mechs come out of can take, how often one that comes in the castle comes out of one, and from how far, in steps. */
+export const WORKS_TAKE = 3;
+const OUT_OF = { often: 0.65, from: 5, to: 70 };
 /** Up to this broad they have room on a balcony, from the middle to a side. */
 const BALCONY = 1.5;
 /** The giants in the halls of castles: of what size they are at least, and how near and far from the player they are put there. */
@@ -186,6 +194,8 @@ const GARRISON = { usual: 4, many: 6 };
 /** Out of its gates they come from as far as this, in steps, and as patrols from so far, where there is no gate near. */
 const SORTIES = [5, 160] as const;
 const PATROLS = [16, 80] as const;
+/** In the castle itself, so many steps from the player, at so much of the usual time from one to the next, and so many more at once. */
+const WITHIN = { from: 6, to: 60, sooner: 0.55, more: 1 };
 /** Those of a size over this seldom fit through a gate. If none does, they come from as far as this, in steps, and beyond so many metres it does not matter whether they are seen to come. */
 const GATED = 2;
 const MARCHES = [30, 180] as const;
@@ -208,10 +218,16 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   const garrison = new Map<number, number>();
   /** The castles whose giants have been destroyed. */
   const slain = new Set<number>();
+  /** The machines of each castle that have been seen to be there, and how many bolts have hit each. */
+  const known = new Map<number, Set<string>>();
+  const hits = new Map<string, number>();
+  /** The one that has just let one out, until that has been told. */
+  let madeBy: string | undefined;
+  const worksOf = (castle: number) => [...(known.get(castle) ?? [])].filter((key) => (hits.get(key) ?? 0) < WORKS_TAKE).length;
   const guardsOf = (castle: number) => Math.max(0, (garrison.get(castle) ?? GARRISON.usual) - (felled.get(castle) ?? 0));
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const nowhere = () => ({ x: 0, y: 0, z: 0 });
-  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), below: 0, isPosted: false, isRear: false, which: 0, rests: 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }));
+  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), below: 0, isPosted: false, isRear: false, isHunting: false, which: 0, rests: 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }));
   const shots: Shot[] = [];
   let next = FIRST;
   /** How far every spot is from the player, for each size of mech: worked out again as they move on, one size at a time. */
@@ -266,7 +282,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       const turn = Math.atan2(at.x - eye.x, at.z - eye.z);
       const own = waysOf(at, which);
       const below = more.below ?? 0;
-      Object.assign(foe, { ways: own, which, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', isPosted: false, isRear: false, castle: undefined, hall: undefined, below, at: { x: at.x, y: at.y - below, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn, rests: own.dashes ? between(own.dashes.every) : 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }, more);
+      Object.assign(foe, { ways: own, which, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', isPosted: false, isRear: false, isHunting: false, castle: undefined, hall: undefined, below, at: { x: at.x, y: at.y - below, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn, rests: own.dashes ? between(own.dashes.every) : 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }, more);
       next = between(own.next) * (more.castle === undefined ? 1 : 0.4);
     };
     const defence = world.defence?.(eye);
@@ -309,19 +325,55 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
         if (isBalcony && far > GUARDS.unseen) return place(body, spot, { castle, isPosted: true, isRear, below: height + 0.3 });
       }
     }
+    // As long as one of its machines works more keep coming, in the castle and after whoever has left it, until they are at the next.
+    if (defence) for (const { key, castle } of world.works?.() ?? []) {
+      if (!known.has(castle)) known.set(castle, new Set());
+      known.get(castle)!.add(key);
+    }
+    const isWorking = defence !== undefined && (!known.get(defence.castle)?.size || worksOf(defence.castle) > 0);
     const home = defence?.gates.length ? world.spots[defence.gates[0]] : eye;
     const ways = waysOf(home, which);
-    if (foes.filter(({ state, castle, hall }) => state !== 'none' && castle === undefined && hall === undefined).length >= ways.most) return;
+    if (foes.filter(({ state, castle, hall }) => state !== 'none' && castle === undefined && hall === undefined).length >= ways.most + (defence?.isInside ? WITHIN.more : 0)) return;
     const body = oneOf(ways);
     const { height, half, size } = body;
-    if (defence) {
-      const near = defence.gates.filter((spot) => { const far = steps[size][spot]; return world.spots[spot].size >= size && far >= SORTIES[0] && far <= SORTIES[1]; });
+    if (defence?.isInside && isWorking && rng() < OUT_OF.often) {
+      const those = (world.works?.() ?? []).filter(({ key, castle, mouth, most }) => {
+        if (castle !== defence.castle || (hits.get(key) ?? 0) >= WORKS_TAKE || most < 0) return false;
+        const far = steps[0][mouth];
+        return far >= OUT_OF.from && far <= OUT_OF.to && !isTaken(world.spots[mouth], 1.2);
+      });
+      if (those.length) {
+        const { mouth, key, most } = pick(those);
+        // Each lets out only such as find their way out from there.
+        const fits = (one: typeof body) => one.size <= most && steps[one.size][mouth] >= 0;
+        let small = body;
+        for (let tries = 0; tries < 12 && !fits(small); tries++) small = oneOf(ways);
+        if (!fits(small)) return;
+        place(small, mouth);
+        next *= WITHIN.sooner;
+        madeBy = key;
+        return;
+      }
+    }
+    if (defence && !defence.isInside && worksOf(defence.castle) > 0 && rng() < HUNTS.often) {
+      for (let tries = 0; tries < 40; tries++) {
+        const spot = Math.floor(rng() * world.spots.length);
+        const at = world.spots[spot];
+        const far = steps[size][spot];
+        if (far < HUNTS.from || far > HUNTS.to || at.size < size || at.z < eye.z + 12 || isTaken(at, half) || isSeen(at, height, half, player)) continue;
+        return place(body, spot, { isHunting: true });
+      }
+    }
+    if (defence && (!defence.isInside || isWorking)) {
+      const near = defence.gates.filter((spot) => { const far = steps[size][spot]; return world.spots[spot].size >= size && (defence.isInside ? far >= WITHIN.from && far <= WITHIN.to : far >= SORTIES[0] && far <= SORTIES[1]); });
       for (let tries = 0; tries < 20 && near.length; tries++) {
         const spot = pick(near);
         const at = world.spots[spot];
         // At last from deep inside the hall, where it is dark.
-        if (flat(at, eye) < 7 || isTaken(at, half) || ((tries < 14 || flat(at, eye) < 22) && isSeen(at, height, half, player))) continue;
-        return place(body, spot);
+        if (flat(at, eye) < 7 || isTaken(at, half) || ((defence.isInside || tries < 14 || flat(at, eye) < 22) && isSeen(at, height, half, player))) continue;
+        place(body, spot);
+        if (defence.isInside) next *= WITHIN.sooner;
+        return;
       }
       // Right before the gates they come from further in.
     }
@@ -332,7 +384,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       const spot = Math.floor(rng() * world.spots.length);
       const at = world.spots[spot];
       const far = steps[size][spot];
-      if (far < least || far > most || at.size < size || flat(at, eye) < 7 || !world.comesHere(at, eye) || isTaken(at, half) || ((!isGiant || flat(at, eye) < FAR_OFF) && isSeen(at, height, half, player))) continue;
+      if (far < least || far > most || at.size < size || flat(at, eye) < 7 || !world.comesHere(at, eye) || (defence?.isInside && !isWorking && at.z > defence.end) || isTaken(at, half) || ((!isGiant || flat(at, eye) < FAR_OFF) && isSeen(at, height, half, player))) continue;
       return place(body, spot);
     }
   }
@@ -371,7 +423,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       foe.at = { ...foe.at, y: world.spots[foe.to].y - foe.below };
       return;
     }
-    const isLeft = !foe.isPosted && foe.hall === undefined && !!world.defence && !world.comesHere(foe.at, eye) && flat(foe.at, eye) > LEFT_BEHIND;
+    const isLeft = !foe.isPosted && foe.hall === undefined && !!world.defence && !world.comesHere(foe.at, eye) && flat(foe.at, eye) > (foe.isHunting ? HUNTS.far : LEFT_BEHIND);
     // A guard goes in again once the player is past its side of the castle.
     const isLost = foe.hall !== undefined ? foe.at.z > eye.z + GIANTS.to || flat(foe.at, eye) > 2 * GIANTS.to : foe.isPosted ? flat(foe.at, eye) > Math.max(foe.ways.range, GUARDS.shoots) + 15 || (foe.isRear ? foe.at.z < eye.z : foe.at.z > eye.z + 3) : steps[size][foe.to] < 0;
     if ((isLeft || isLost) && !isSeen(foe.at, foe.height, halfOf(foe, kinds), player)) {
@@ -591,6 +643,8 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       felled.clear();
       garrison.clear();
       slain.clear();
+      known.clear();
+      hits.clear();
       this.clear();
       steps.length = 0;
       sinceLooked = Infinity;
@@ -624,6 +678,34 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     },
     /** How many of a castle's guard are left. */
     guardsOf,
+    /** How many of a castle's machines still work, as far as is known, and how much of one is left, from 1 to 0. */
+    worksOf,
+    leftOf: (key: string) => 1 - Math.min(1, (hits.get(key) ?? 0) / WORKS_TAKE),
+    /** Which machine has let a mech out since this was last asked. */
+    takeMade() { const key = madeBy; madeBy = undefined; return key; },
+    /** The first machine that still works and that a bolt would hit, and how far along it. */
+    worksHitBy(from: Place, way: Place): { works: Works; far: number } | undefined {
+      let best: { works: Works; far: number } | undefined;
+      for (const works of world.works?.() ?? []) {
+        if ((hits.get(works.key) ?? 0) >= WORKS_TAKE) continue;
+        const [w, d] = Math.abs(Math.sin(works.turn)) > 0.5 ? [WORKS_SIZE.deep, WORKS_SIZE.wide] : [WORKS_SIZE.wide, WORKS_SIZE.deep];
+        let [near, far] = [0.01, Infinity];
+        for (const [p, v, least, most] of [[from.x, way.x, works.at.x - w / 2, works.at.x + w / 2], [from.z, way.z, works.at.z - d / 2, works.at.z + d / 2], [from.y, way.y, works.at.y, works.at.y + WORKS_SIZE.high]]) {
+          if (Math.abs(v) < 1e-6) { if (p < least || p > most) near = Infinity; continue; }
+          near = Math.max(near, Math.min((least - p) / v, (most - p) / v));
+          far = Math.min(far, Math.max((least - p) / v, (most - p) / v));
+        }
+        if (near <= far && near < (best?.far ?? Infinity)) best = { works, far: near };
+      }
+      return best;
+    },
+    /** Whether that was the last that it could take. */
+    hitWorks({ key, castle }: Works): boolean {
+      if (!known.has(castle)) known.set(castle, new Set());
+      known.get(castle)!.add(key);
+      hits.set(key, (hits.get(key) ?? 0) + 1);
+      return hits.get(key) === WORKS_TAKE;
+    },
     breakUp(foe: Foe, blown: Place) {
       if (foe.hall !== undefined) slain.add(foe.hall);
       if (foe.castle !== undefined && foe.state === 'walking') felled.set(foe.castle, (felled.get(foe.castle) ?? 0) + 1);

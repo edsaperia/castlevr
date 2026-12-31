@@ -68,6 +68,8 @@ export class Builder {
   readonly mason: Mason;
   /** How far up everything goes that is built from now on: places are all laid out as if at 0. */
   lift = 0;
+  /** How far to the right everything goes, for a strip of the bridge to be made as if it were in the middle. */
+  shift = 0;
 
   /** `rubble` is the colour of the rough stone: the other kinds are painted in their castle's own. */
   constructor(readonly rng: Rng, readonly rubble: Rgb, spans: (name: MaterialName) => number, readonly season: Season = 'summer', /** How long the section is. */ readonly long = 72) {
@@ -80,7 +82,7 @@ export class Builder {
 
   /** `Dyed` is pale and even, in no house's own stone: for leaves, wax and cloth. */
   shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false, isFlat = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean; /** It goes up by its layer and no further to its sides, for whatever goes on beside it: floors and land. */ isFlat?: boolean } = {}) {
-    if (this.lift) geometry.translate(0, this.lift, 0);
+    if (this.lift || this.shift) geometry.translate(this.shift, this.lift, 0);
     // What is fine goes in strips from side to side, for only the near ones to be drawn.
     let strip = '';
     if (isFine) {
@@ -91,7 +93,7 @@ export class Builder {
     this.mason.add(strip, name as MaterialName, isFlat ? geometry.translate(0, thicknessOf(name), 0) : laid(name, geometry), tint, sky, shadow);
   }
   solid(x: number, z: number, across: number, along: number, y0: number, y1: number, more: Partial<Solid> = {}) {
-    this.solids.push({ x0: x - across / 2, x1: x + across / 2, y0: y0 + this.lift, y1: y1 + this.lift, z0: z - along / 2, z1: z + along / 2, ...more });
+    this.solids.push({ x0: x + this.shift - across / 2, x1: x + this.shift + across / 2, y0: y0 + this.lift, y1: y1 + this.lift, z0: z - along / 2, z1: z + along / 2, ...more });
   }
   /** A block that is there to be seen and to be run into. */
   block(name: MaterialName, x: number, z: number, across: number, along: number, y0: number, y1: number, look: Parameters<Builder['shape']>[2] = {}) {
@@ -140,7 +142,7 @@ export class Builder {
         // The material shows summer's row of the picture.
         const uv = shape.attributes.uv;
         for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) + seasonShift(this.season) - seasonShift('summer'));
-        this.flowers.push(shape.translate(0, this.lift, 0).scale(metres(1), metres(1), metres(1)));
+        this.flowers.push(shape.translate(this.shift, this.lift, 0).scale(metres(1), metres(1), metres(1)));
       }
       else this.shape(name, shape, { tint: name === 'Box hedge' ? this.grass : WHITE });
     }
@@ -149,7 +151,7 @@ export class Builder {
   water(shape: THREE.BufferGeometry) {
     const own = shape.index ? shape.toNonIndexed() : shape;
     for (const name of Object.keys(own.attributes)) if (name !== 'position' && name !== 'normal') own.deleteAttribute(name);
-    this.waters.push(own.translate(0, this.lift, 0).scale(metres(1), metres(1), metres(1)));
+    this.waters.push(own.translate(this.shift, this.lift, 0).scale(metres(1), metres(1), metres(1)));
   }
   /** Lays one picture of the sheet over the whole of a flat shape, by the breadth and height that it has now. */
   private picture(shape: THREE.BufferGeometry, { x, y, wide, high }: Spot2) {
@@ -229,7 +231,7 @@ export class Builder {
   lamp(x: number, z: number, y = 0) {
     this.shape('Wrought iron', turned([[0.24, 0], [0.2, 0.15], [0.07, 0.35], [0.05, 2.5], [0.2, 2.75], [0.26, 2.95], [0, 2.8]], x, y, z, 7), { tint: IRON });
     this.solid(x, z, 0.3, 0.3, y, y + 2.9);
-    this.flames.push({ x, y: y + this.lift + 3.08, z, size: 0.28 });
+    this.flames.push({ x: x + this.shift, y: y + this.lift + 3.08, z, size: 0.28 });
   }
   /** A low wall with a coping and posts, from one place to another along x or z. */
   parapet(x0: number, z0: number, x1: number, z1: number, y = 0, high = PARAPET.high, sky: Sky = 1) {

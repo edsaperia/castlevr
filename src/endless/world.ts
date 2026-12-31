@@ -2,13 +2,15 @@
 // metres, and the bridge goes on towards -z for ever.
 import { hash01 } from '../materials/noise';
 import type { Solid } from '../maze/solid';
-import { APART, createWalking, MARGIN, spotBy, type Hold, type Place, type Spot, type World } from '../maze/walking';
+import { APART, createWalking, MARGIN, spotBy, type Hold, type Place, type Spot, type Works, type World } from '../maze/walking';
 import type { Made } from './make';
 import { castlePart, layoutOf, numberAt, partOf, startOf, stretchOf } from './layout';
 import { fitWidth, VARIES } from './settings';
 
 /** Mechs and clouds come at least this far ahead of the player. */
 const AHEAD = 5;
+/** Within a castle they come from no nearer ahead than this, in metres. */
+const WITHIN = 9;
 /** One falls this far before the clouds take them, and lands on whatever is no deeper under the lowest ground than `CATCHES`. */
 export const DEEP = 17;
 const CATCHES = 3.4;
@@ -56,10 +58,18 @@ export function createBridgeWorld(seed = 1) {
     }
   }
 
+  let works: Works[] = [];
+  const listWorks = () => {
+    works = [...standing.values()].flatMap(({ made, spots: own }) => made.works.map(({ at, turn, mouth, most }) => ({
+      key: String(made.number), castle: stretchOf(seed, made.number), turn, most, mouth: own[mouth],
+      at: { x: at.x, y: at.y + made.base, z: at.z + startOf(seed, made.number) },
+    })));
+  };
   const baseAt = (number: number) => standing.get(number)?.made.base ?? 0;
   const world: World = {
     walkBy: walking.walkBy, isSolid: walking.isSolid, canSee: walking.canSee, strikes: walking.strikes,
     spots,
+    works: () => works,
     isUnderSky: (at) => !walking.isCovered(at),
     comesHere: (at, player) => at.z < player.z - AHEAD,
     defence(player) {
@@ -71,8 +81,9 @@ export function createBridgeWorld(seed = 1) {
       // Whoever still holds the castle that the player is in, or has left.
       if (castle && isInside) holds.unshift({ castle, halls: hallsOf(castle), parts: layoutOf(seed).stretch(castle).parts, isInside, posts: [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.upstairs.map((k) => ({ spot: own[k], isBalcony: false, isRear: false })) : [])) });
       else if (castle) holds.unshift({ castle, halls: [], parts: layoutOf(seed).stretch(castle).parts, isInside, posts: postsOf(castle, true) });
-      const gates = isInside ? [] : [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle + 1 ? made.gates.map((k) => own[k]) : []));
-      return { gates, holds };
+      // Inside, they come from the rooms ahead, for as long as there are any.
+      const gates = isInside ? [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.inside.map((k) => own[k]).filter((k) => spots[k].z < player.z - WITHIN) : [])) : [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle + 1 ? made.gates.map((k) => own[k]) : []));
+      return { gates, isInside, castle, end: isInside ? startOf(seed, here - castlePart(seed, here)! + layoutOf(seed).stretch(castle).parts) : player.z, holds };
     },
   };
   return {
@@ -105,11 +116,13 @@ export function createBridgeWorld(seed = 1) {
       standing.set(made.number, { made, solids, cells: [...used], spots: own, treasures: made.treasures.map(({ x, y, z }) => ({ x, y: y + made.base, z: z + from })) });
       join(made.number);
       join(made.number + 1);
+      listWorks();
     },
     remove(number: number) {
       const old = standing.get(number);
       if (!old) return;
       standing.delete(number);
+      listWorks();
       const gone = new Set(old.solids);
       for (const key of old.cells) {
         const left = cells.get(key)!.filter((solid) => !gone.has(solid));

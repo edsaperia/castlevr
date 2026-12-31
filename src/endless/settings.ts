@@ -1,7 +1,7 @@
 // The endless bridge's measures, in one place, to be changed at will. In metres.
 
 /** How wide the bridge is unless it is asked for otherwise: any number from `LEAST` to `MOST`. */
-export const WIDTH = { usual: 60, least: 24, most: 120 };
+export const WIDTH = { usual: 108, least: 24, most: 120 };
 /** Those that the pause menu goes through. */
 export const WIDTHS = [36, 60, 84, 108] as const;
 /** Some sections are narrower or wider than the rest: how much, and as often as each stands here. */
@@ -20,3 +20,5 @@ export const BEHIND = 100;
 
 /** A width that can be built: whole steps of 6. */
 export const fitWidth = (width: number) => Math.round(Math.min(WIDTH.most, Math.max(WIDTH.least, Number.isFinite(width) ? width : WIDTH.usual)) / 6) * 6;
+/** How broad, deep and high the machines are that mechs come out of, and how much floor there is round them, in metres. */
+export const WORKS = { wide: 5.4, deep: 4.2, high: 5, free: 3, /** The tallest that goes through its mouth. */ lets: 3.4 };
