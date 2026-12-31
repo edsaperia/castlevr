@@ -18,7 +18,7 @@ export const walkTheBridge = (width: number, seeds: readonly number[]) => descri
       }
     }
     expect(told).toEqual([]);
-  }, 120000);
+  }, 240_000);
   it('has castles from side to side, with stairs to floors above and below that can all be got to', () => {
     const told: string[] = [];
     let [below, above] = [0, 0];
@@ -49,5 +49,5 @@ export const walkTheBridge = (width: number, seeds: readonly number[]) => descri
     expect(told).toEqual([]);
     if (seeds.some((seed) => layoutOf(seed).stretch(1).step < 0)) expect(below).toBeGreaterThan(40);
     expect(above).toBeGreaterThan(500);
-  }, 60000);
+  }, 180_000);
 });

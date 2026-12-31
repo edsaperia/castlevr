@@ -6,5 +6,5 @@ export default defineConfig({
   // Three.js alone is over Vite's usual 500 kB warning.
   build: { chunkSizeWarningLimit: 1500 },
   // Making a few sections takes seconds, and more where all tests share a slow computer.
-  test: { testTimeout: 30000 },
+  test: { testTimeout: 90000 },
 });

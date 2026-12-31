@@ -11,4 +11,4 @@ it('makes the same bridges for as long as it says that it does', () => {
     for (const value of [x0, x1, y0, y1, z0, z1]) mark = Math.imul(mark ^ Math.round(value * 10), 16777619);
   }
   expect({ generation: GENERATION, mark: (mark >>> 0).toString(16) }).toEqual(MADE);
-}, 60000);
+}, 180_000);

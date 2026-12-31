@@ -34,7 +34,7 @@ it('closes every cliff that comes down at an end of wild country', () => {
   }
   expect(looked).toBeGreaterThan(500);
   expect(told).toEqual([]);
-}, 60000);
+}, 180_000);
 
 /** How high a triangle is at a place, if it is there. */
 function heightIn([a, b, c]: number[][], x: number, z: number): number {

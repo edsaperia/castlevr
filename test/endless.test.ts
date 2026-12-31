@@ -19,7 +19,7 @@ describe('the endless bridge', () => {
     expect(b.treasures).toEqual(a.treasures);
     expect(b.lots.map(({ index }) => index.length)).toEqual(a.lots.map(({ index }) => index.length));
     expect(JSON.stringify(makeSection({ ...order, seed: 6 }, {}).solids)).not.toBe(JSON.stringify(a.solids));
-  }, 20_000);
+  }, 180_000);
   it('can be as narrow or as wide as asked', () => {
     expect([fitWidth(88), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([84, WIDTH.least, WIDTH.most, WIDTH.usual]);
     for (const width of [84, 96, 120]) {

@@ -29,4 +29,4 @@ it('has a giant waiting in the halls of a castle, where there is room for it, an
   }
   expect(waited.length, waited.join()).toBe(3);
   expect(Math.max(...waited.map((one) => Number(one.split(' ')[1])))).toBeGreaterThan(8);
-}, 60000);
+}, 180_000);

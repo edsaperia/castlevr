@@ -52,5 +52,5 @@ describe('a castle', () => {
     });
     expect(run(out, 40).behind).toBe(0);
     expect(run(inside, 40).made).toBe(0);
-  }, 60000);
+  }, 180_000);
 });

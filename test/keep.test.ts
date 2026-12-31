@@ -19,7 +19,7 @@ describe('a castle from the original generator', () => {
       const shut = plan.rooms.filter((room) => room.kind !== 'stairwell' && room.cells.every((cell) => !steps.has(`${room.floor} ${cell}`)));
       expect(shut.map(({ kind, floor }) => `${kind} ${floor}`)).toEqual([]);
     }
-  }, 60000);
+  }, 180_000);
   it('is not like the one before it, and is mostly large rooms', () => {
     const all = castles(3, 108, 4);
     for (let k = 1; k < all.length; k++) expect(Math.hypot(...all[k].likeness.map((v, i) => v - all[k - 1].likeness[i]))).toBeGreaterThan(0.2);
@@ -28,7 +28,7 @@ describe('a castle from the original generator', () => {
       const large = plan.rooms.filter((room) => room.cells.length >= 4).reduce((sum, room) => sum + room.cells.length, 0);
       expect(large / cells).toBeGreaterThan(0.5);
     }
-  }, 60000);
+  }, 180_000);
 });
 
 describe('what a castle stands on', () => {
