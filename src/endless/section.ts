@@ -1,9 +1,8 @@
 // One section of the endless bridge, made from its seed: what is solid in it, and its shapes. In metres, in its own space: it
-// starts at z = 0 and goes on to z = -LENGTH, which is forwards, with x = 0 along its middle.
+// starts at z = 0 and goes on to z = -`long`, which is forwards, with x = 0 along its middle.
 //
 // Its first and last few metres are open pavement from side to side, so that any section can follow any other.
 import * as THREE from 'three';
-import { HOUSE_NAMES } from '../houses';
 import type { MaterialName } from '../materials/library';
 import { deriveSeed } from '../materials/noise';
 import type { Solid } from '../maze/solid';
@@ -18,9 +17,11 @@ import { landOf } from './lands';
 import { basin, bed, isle, KINDS, LEAST, rotundaAt, statue, type Kind } from './places';
 import { castle, planCastle, wingsOf } from './castle';
 import { dale, heightOn, runOf, sideParapet, spill, steps, viaduct, wing, WING, wingEnds, type Run, type Wing } from './ground';
+import { FACTIONS, factionsOf } from './factions';
+import { BANNERS, type Spot2 } from './pictures';
 import { flight } from './pieces';
-import { besideCastle, climbOf, RISE, stepOf, themeOf } from './rise';
-import { CASTLE, castlePart, LENGTH, stretchOf } from './settings';
+import { layoutOf, partOf, RISE, stepOf, type Side } from './layout';
+import { wild } from './wild';
 
 export interface Order {
   seed: number;
@@ -66,23 +67,26 @@ function cut(b: Builder, area: Area, paths: Area[]): Area[] {
 
 /** The arches that carry it, down into the clouds, under a strip of it from `x0` to `x1`. */
 function body(b: Builder, x0: number, x1: number, top: number) {
-  const [half, crown] = [LENGTH / 4, top - 2.5];
+  const { long } = b;
+  const many = Math.max(1, Math.round(long / 36));
+  const [half, crown] = [long / many / 2, top - 2.5];
   const PIER = 3.2;
   const points = [[0, top], [0, DOWN], [-PIER, DOWN]];
-  for (const middleAt of [-half, -3 * half]) {
+  for (let n = 0; n < many; n++) {
+    const middleAt = -half * (2 * n + 1);
     const reach = half - PIER;
-    const spring = crown - reach * 0.9;
+    const high = Math.min(reach * 0.9, 14);
     for (let k = 0; k <= 12; k++) {
       const angle = (k / 12) * Math.PI;
-      points.push([middleAt + reach * Math.cos(angle), spring + reach * 0.9 * Math.sin(angle)]);
+      points.push([middleAt + reach * Math.cos(angle), crown - high + high * Math.sin(angle)]);
     }
-    if (middleAt === -half) points.push([-2 * half + PIER, DOWN], [-2 * half - PIER, DOWN]);
+    if (n < many - 1) points.push([middleAt - half + PIER, DOWN], [middleAt - half - PIER, DOWN]);
   }
-  points.push([-LENGTH + PIER, DOWN], [-LENGTH, DOWN], [-LENGTH, top]);
+  points.push([-long + PIER, DOWN], [-long, DOWN], [-long, top]);
   // Drawn as z against y, and then turned to go across.
   const shape = slab(points.map(([z, y]) => new THREE.Vector2(-z, y)).reverse(), x1 - x0).rotateY(Math.PI / 2).translate(x0, 0, 0);
   b.shape('Rubble wall', shape, { shadow: false });
-  for (const side of [x0 - 0.25, x1 + 0.25]) b.shape('Carved stone', box(0.7, 0.6, LENGTH, side, top + 0.2, -LENGTH / 2), { shadow: false });
+  for (const side of [x0 - 0.25, x1 + 0.25]) b.shape('Carved stone', box(0.7, 0.6, long, side, top + 0.2, -long / 2), { shadow: false });
 }
 
 /** Fills an area with places, and paths between them. */
@@ -133,18 +137,44 @@ function terraceOf(b: Builder, half: number, { z1, z0, y1 }: Run, lanes: readonl
 
 /** A piece of open ground: a terrace, stairs and banks between two of them, or a dale. */
 interface Piece extends Run { kind: 'terrace' | 'steps' | 'dale'; isFore?: boolean }
-/** How the ground goes from one end of a section to the other, and up or down on its way: by a castle, from there outwards. */
-function pieces(b: Builder, climb: number, side: 'before' | 'after' | undefined, hasWings: boolean): Piece[] {
+/** So much shorter than this, two castles are near enough for their upper floors to be joined over the court between them. */
+const JOINED = 60;
+/**
+ * How the ground goes from one end of a section to the other, and up or down on its way: by a castle, from there outwards. `wings` tells
+ * whether any goes out at its start and at its end, and `isEven` whether some of them have to come down to a court without steps in it.
+ */
+function pieces(b: Builder, climb: number, side: Side | undefined, hasWings: boolean, isEven: boolean): Piece[] {
   // From its near end on, or from the castle; as lengths first.
   const [start, end] = side === 'before' ? [climb, 0] : [0, climb];
-  let left = LENGTH - 2 * PATH;
+  const inner = b.long - 2 * PATH;
+  let left = inner;
   const found: { kind: Piece['kind']; long: number; from: number; to: number; isFore?: boolean }[] = [];
   const add = (kind: Piece['kind'], long: number, from: number, to: number, isFore = false) => { if (long > 0.01) { found.push({ kind, long, from, to, isFore }); left -= long; } };
   let at = start;
-  if (side) {
+  if (side === 'both' && b.long < JOINED) {
+    // A court between two castles, a little sunk now and then.
+    const deep = !isEven && inner > 30 && b.chance(0.6) ? 3 : 0;
+    add('steps', runOf(0, deep), 0, -deep);
+    add('terrace', inner - 2 * runOf(0, deep), -deep, -deep, true);
+    add('steps', left, -deep, 0);
+  } else if (side === 'both') {
+    // One comes down from the one castle, and goes up to the other.
+    const ways = [[3, 3], [3, 0], [0, 3], [0, 0]].map(([p, q]) => {
+      const [low, high] = [-p, climb - q];
+      return { low, high, rest: inner - runOf(0, low) - runOf(high, climb), over: runOf(low, high) };
+    }).filter(({ rest, over }, k) => k === 3 || (rest - over) / 2 >= 27);
+    const { low, high, rest, over } = b.pick(ways);
+    const isDale = rest - 2 * 27 >= 24 && Math.abs(high - low) <= 7.5;
+    const fore = isDale ? Math.min(31, (rest - 24) / 2) : (rest - over) / 2;
+    add('steps', runOf(0, low), 0, low);
+    add('terrace', fore, low, low, true);
+    if (isDale) add('dale', rest - 2 * fore, low, high); else add('steps', over, low, high);
+    add('terrace', fore, high, high, true);
+    add('steps', left, high, climb);
+  } else if (side) {
     // One comes up to a castle by its own stairs, more often than not.
     const fore = start - b.pick([0, 3, 3, 3]);
-    const long = hasWings ? 31 : 22;
+    const long = hasWings ? Math.min(31, inner * 0.5) : 22;
     const rest = left - runOf(start, fore) - long;
     add('steps', runOf(start, fore), start, fore);
     // Its wings may lead straight on to higher ground.
@@ -166,7 +196,8 @@ function pieces(b: Builder, climb: number, side: 'before' | 'after' | undefined,
     if (side === 'before') found.reverse().forEach((one) => { [one.from, one.to] = [one.to, one.from]; });
   } else if (Math.abs(climb) <= 9 && b.chance(0.45)) add('dale', left, 0, climb);
   else {
-    const pairs = [-6, -3, 0, 3, 6].flatMap((p) => [-6, -3, 0, 3, 6].map((q) => [p, p + q] as const)).filter(([p, q]) => (p || q) && p !== q && runOf(0, p) + runOf(p, q) + runOf(q, climb) <= 28);
+    const most = Math.min(28, inner * 0.44);
+    const pairs = [-6, -3, 0, 3, 6].flatMap((p) => [-6, -3, 0, 3, 6].map((q) => [p, p + q] as const)).filter(([p, q]) => (p || q) && p !== q && runOf(0, p) + runOf(p, q) + runOf(q, climb) <= most);
     const [p, q] = pairs.length ? b.pick(pairs) : [climb / 2, climb];
     const long = (left - runOf(0, p) - runOf(p, q) - runOf(q, climb)) / 2;
     add('steps', runOf(0, p), at, p);
@@ -180,35 +211,44 @@ function pieces(b: Builder, climb: number, side: 'before' | 'after' | undefined,
   return found.map(({ kind, long, from, to, isFore }) => ({ kind, isFore, z1: z, z0: (z -= long), y1: from, y0: to }));
 }
 
-/** Open ground, from 0 at its start to `climb` at its end, with the wings of a castle beside it. It gives how low it goes. */
-function land(b: Builder, width: number, climb: number, side: 'before' | 'after' | undefined, wings: readonly Wing[], beside: Solid[]): number {
+/** Open ground, from 0 at its start to `climb` at its end, with the wings of the castles beside it, at its start and at its end. It gives how low it goes. */
+function land(b: Builder, width: number, climb: number, side: Side | undefined, [near, far]: readonly [readonly Wing[], readonly Wing[]], beside: Solid[]): number {
   const half = width / 2;
-  const all = pieces(b, climb, side, wings.length > 0);
+  const { long: whole } = b;
+  // Those of two castles near each other meet, and the others come down by stairs.
+  const isJoined = side === 'both' && whole < JOINED;
+  const meets = (one: Wing) => isJoined && [near, far].every((list) => list.some(({ x }) => Math.abs(x - one.x) < 0.1));
+  const all = pieces(b, climb, side, near.length + far.length > 0, [...near, ...far].some((one) => !meets(one)));
   const low = Math.min(0, climb, ...all.flatMap(({ kind, y1, y0 }) => { const least = Math.min(y1, y0); return kind === 'dale' ? [least - 6] : [least]; }));
   const bottom = low - THICK;
-  const groundAt = (z: number) => { const one = all.find((run) => z <= run.z1 && z >= run.z0); return one ? heightOn(one, z) : z > -LENGTH / 2 ? 0 : climb; };
+  const groundAt = (z: number) => { const one = all.find((run) => z <= run.z1 && z >= run.z0); return one ? heightOn(one, z) : z > -whole / 2 ? 0 : climb; };
   // The walkways: out of the castle, and over a hollow from one height to the same again.
   const lanes: { x0: number; x1: number; from: number; to: number; isHead: boolean }[] = [];
   const HALF = 3.5;
-  if (side) {
-    const way = side === 'before' ? 1 : -1;
-    const [z, gate] = side === 'before' ? [-LENGTH, climb] : [0, 0];
+  for (const [wings, way, z, gate, outwards] of [[near, -1, 0, 0, all], [far, 1, -whole, climb, [...all].reverse()]] as const) {
+    if (!wings.length) continue;
     const y = gate + RISE;
-    const outwards = side === 'before' ? [...all].reverse() : all;
     const fore = outwards.find(({ isFore }) => isFore)!;
     const next = outwards[outwards.indexOf(fore) + 1];
     // Right on to the next terrace, if that is as high.
-    const isMet = next?.kind === 'steps' && Math.max(next.y0, next.y1) === y;
+    const isMet = side !== 'both' && next?.kind === 'steps' && Math.max(next.y0, next.y1) === y;
     const farOf = (at: number) => Math.abs(at - z);
     for (const one of wings) {
+      beside.push({ x0: one.x - WING / 2, x1: one.x + WING / 2, y0: y - 0.9, y1: y, z0: z - 4, z1: z + 4 });
+      if (meets(one)) {
+        if (way > 0) continue;
+        viaduct(b, one.x, WING, { z1: 0, z0: -whole, y1: y, y0: y }, groundAt, { isRailed: !one.isRoofed, isRoofed: one.isRoofed });
+        b.lookouts.push({ x0: one.x - WING / 2, x1: one.x + WING / 2, z0: -whole, z1: -whole / 2, y, isBalcony: false, isRear: false });
+        lanes.push({ x0: one.x - HALF, x1: one.x + HALF, from: 0, to: -whole, isHead: false });
+        continue;
+      }
       const foot = fore.y1;
       const room = farOf(way > 0 ? fore.z1 : fore.z0) - 3;
-      const long = isMet ? farOf(way > 0 ? next.z1 : next.z0) : Math.floor((room - wingEnds(0, y - foot)) / 4) * 4;
+      const long = isMet ? farOf(way > 0 ? next.z1 : next.z0) : Math.max(0, Math.floor((room - wingEnds(0, y - foot)) / 4) * 4);
       wing(b, one, way, z, long, y, groundAt, isMet ? undefined : { foot });
-      const far = isMet ? long : wingEnds(long, y - foot);
-      const [p, q] = [z, z + way * far];
+      const reach = isMet ? long : wingEnds(long, y - foot);
+      const [p, q] = [z, z + way * reach];
       lanes.push({ x0: one.x - HALF, x1: one.x + HALF, from: Math.max(p, q), to: Math.min(p, q), isHead: isMet });
-      beside.push({ x0: one.x - WING / 2, x1: one.x + WING / 2, y0: y - 0.9, y1: y, z0: z - 4, z1: z + 4 });
     }
   }
   all.forEach((one, k) => {
@@ -237,7 +277,7 @@ function land(b: Builder, width: number, climb: number, side: 'before' | 'after'
       sideParapet(b, edge * (half - PARAPET.thick / 2), one, groundAt, one.kind === 'terrace', lane ? [] : crumbled);
     }
   }
-  for (const [z1, z0, y] of [[0, -PATH, 0], [-LENGTH + PATH, -LENGTH, climb]]) {
+  for (const [z1, z0, y] of [[0, -PATH, 0], [-whole + PATH, -whole, climb]]) {
     if (y - THICK > bottom + 0.05) b.shape('Rubble wall', box(width, y - THICK - bottom, PATH, 0, (y - THICK + bottom) / 2, (z0 + z1) / 2), { shadow: false });
     for (const edge of [-1, 1]) b.parapet(edge * (half - PARAPET.thick / 2), z1, edge * (half - PARAPET.thick / 2), z0, y);
   }
@@ -247,7 +287,8 @@ function land(b: Builder, width: number, climb: number, side: 'before' | 'after'
 /** A lake from side to side, that runs over at both, with bridges and islands. */
 function lake(b: Builder, width: number, gaps: Record<-1 | 1, [number, number][]>) {
   const half = width / 2;
-  const area = { x0: -half, x1: half, z0: -LENGTH + PATH, z1: -PATH };
+  const { long: whole } = b;
+  const area = { x0: -half, x1: half, z0: -whole + PATH, z1: -PATH };
   basin(b, area, 0);
   const ways = spread(-half + 5, half - 5, 22).filter((_, k, all) => all.length < 3 || k !== all.length || b.chance(0.8));
   for (const at of ways) {
@@ -292,7 +333,7 @@ function lake(b: Builder, width: number, gaps: Record<-1 | 1, [number, number][]
     }
   }
   for (const side of [-1, 1] as const) {
-    for (const z of [-20, -52]) {
+    for (const z of [-whole * 0.28, -whole * 0.72]) {
       const [z0, z1] = [z + b.between(-7, -4), z + b.between(4, 7)];
       gaps[side].push([z0, z1]);
       spill(b, side, half, z0, z1);
@@ -304,27 +345,28 @@ function lake(b: Builder, width: number, gaps: Record<-1 | 1, [number, number][]
 /** Narrow bridges side by side over nothing, joined here and there, with islands that hang between them. */
 function spans(b: Builder, width: number) {
   const half = width / 2;
+  const { long: whole } = b;
   const across = b.between(5, 7);
   const ways = spread(-half + across / 2, half - across / 2, 18);
-  const links = [b.between(-28, -18), b.between(-56, -44)];
-  const court = b.chance(0.7) && ways.length > 2 ? { x: 0, z: -LENGTH / 2, r: Math.min(9, half * 0.4) } : undefined;
+  const links = [b.between(-0.39, -0.25) * whole, b.between(-0.78, -0.61) * whole];
+  const court = b.chance(0.7) && ways.length > 2 ? { x: 0, z: -whole / 2, r: Math.min(9, half * 0.4) } : undefined;
   ways.forEach((x, k) => {
-    b.floor('Flagstone floor', { x0: x - across / 2, x1: x + across / 2, z0: -LENGTH + PATH, z1: -PATH });
+    b.floor('Flagstone floor', { x0: x - across / 2, x1: x + across / 2, z0: -whole + PATH, z1: -PATH });
     body(b, x - across / 2, x + across / 2, -THICK);
     for (const side of [-1, 1]) {
       const edgeAt = x + side * (across / 2 - PARAPET.thick / 2);
       const hasNext = side < 0 ? k > 0 : k < ways.length - 1;
       const holes = (hasNext ? links.map((z) => [z - 2.2, z + 2.2]) : []).concat(court && Math.abs(edgeAt) < court.r ? [[court.z - court.r - 0.5, court.z + court.r + 0.5]] : []);
-      if (b.chance(0.5)) { const at = b.between(-66, -10); holes.push([at, at + b.between(2.5, 5)]); }
+      if (b.chance(0.5)) { const at = b.between(-whole + 6, -10); holes.push([at, at + b.between(2.5, 5)]); }
       let from = -PATH;
       for (const [z0, z1] of holes.sort((p, q) => q[1] - p[1])) {
         if (z1 < from) b.parapet(edgeAt, from, edgeAt, z1);
         from = Math.min(from, z0);
       }
-      b.parapet(edgeAt, from, edgeAt, -LENGTH + PATH);
+      b.parapet(edgeAt, from, edgeAt, -whole + PATH);
     }
     b.lamp(x + across / 2 - 0.9, -14);
-    b.lamp(x - across / 2 + 0.9, -58);
+    b.lamp(x - across / 2 + 0.9, -whole * 0.8);
   });
   for (let k = 0; k + 1 < ways.length; k++) {
     for (const z of links) {
@@ -338,10 +380,10 @@ function spans(b: Builder, width: number) {
     if (court && Math.abs((ways[k] + ways[k + 1]) / 2) < court.r) continue;
     const x = (ways[k] + ways[k + 1]) / 2;
     const y = b.between(-7, 1);
-    b.shape('Rubble wall', new THREE.ConeGeometry(3, 9, 9).rotateX(Math.PI).translate(x, y - 4.5, -LENGTH / 2));
-    b.shape('Meadow grass', new THREE.CylinderGeometry(3, 3, 0.4, 9).translate(x, y, -LENGTH / 2), { tint: b.grass });
-    b.solid(x, -LENGTH / 2, 4.4, 4.4, y - 0.4, y + 0.2);
-    b.tree(x, -LENGTH / 2, y + 0.2, 1.5);
+    b.shape('Rubble wall', new THREE.ConeGeometry(3, 9, 9).rotateX(Math.PI).translate(x, y - 4.5, -whole / 2));
+    b.shape('Meadow grass', new THREE.CylinderGeometry(3, 3, 0.4, 9).translate(x, y, -whole / 2), { tint: b.grass });
+    b.solid(x, -whole / 2, 4.4, 4.4, y - 0.4, y + 0.2);
+    b.tree(x, -whole / 2, y + 0.2, 1.5);
   }
   if (court) {
     b.disc(court.x, court.z, court.r, -0.7, 0.03);
@@ -352,47 +394,48 @@ function spans(b: Builder, width: number) {
 
 export function buildSection({ seed, number, width, before, after }: Order, spanOf: (name: MaterialName) => number): Section {
   const rng = createRng(deriveSeed(seed, `section ${number}`));
-  const stretch = stretchOf(number);
+  const { stretch, castle: part, parts, side, theme, long: whole, climb } = partOf(seed, number);
   const grounds = landOf(seed, stretch);
-  const b = new Builder(rng, stoneOf(grounds.house).carved.light.map((v) => v / 255) as unknown as Rgb, spanOf, grounds.season);
+  const b = new Builder(rng, stoneOf(grounds.house).carved.light.map((v) => v / 255) as unknown as Rgb, spanOf, grounds.season, whole);
   const half = width / 2;
-  const theme = themeOf(seed, number);
-  const climb = climbOf(seed, number);
   const gaps: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] };
-  const part = castlePart(number);
   // A castle goes on over the borders within it.
   if (!part) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -PATH, z1: 0 });
   b.lift = climb;
-  if (part === undefined || part === CASTLE.long - 1) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -LENGTH, z1: -LENGTH + PATH });
+  if (part === undefined || part === parts - 1) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -whole, z1: -whole + PATH });
   b.lift = 0;
-  const planOf = (of: number) => planCastle(createRng(deriveSeed(seed, `castle ${of}`)), width, stepOf(seed, of));
+  const planOf = (of: number) => planCastle(createRng(deriveSeed(seed, `castle ${of}`)), width, stepOf(seed, of), layoutOf(seed).stretch(of).parts);
   let beside: Solid[] = [];
   let low = 0;
   if (part !== undefined) {
-    const made = castle(b, width, deriveSeed(seed, `castle ${stretch}`), part, HOUSE_NAMES.indexOf(grounds.house), stepOf(seed, stretch));
+    const made = castle(b, width, deriveSeed(seed, `castle ${stretch}`), part, factionsOf(seed, number).map((one) => BANNERS[FACTIONS.indexOf(one)]) as unknown as readonly [Spot2, Spot2], stepOf(seed, stretch), parts);
     beside = made.beside;
     low = made.deep + THICK;
     body(b, -half, half, made.deep);
   } else if (theme === 'spans') {
     spans(b, width);
-    for (const side of [-1, 1]) for (const [from, to] of [[0, -PATH], [-LENGTH + PATH, -LENGTH]]) b.parapet(side * (half - PARAPET.thick / 2), from, side * (half - PARAPET.thick / 2), to);
+    for (const side of [-1, 1]) for (const [from, to] of [[0, -PATH], [-whole + PATH, -whole]]) b.parapet(side * (half - PARAPET.thick / 2), from, side * (half - PARAPET.thick / 2), to);
     // Along the brinks, but where a bridge starts.
     const t = PARAPET.thick / 2;
-    const starts = b.solids.filter(({ y0, y1, z0, z1 }) => y0 === -THICK && y1 === 0 && z1 - z0 > LENGTH / 2).map(({ x0, x1 }) => [x0, x1]).sort((p, q) => p[0] - q[0]);
-    for (const z of [-PATH + t, -LENGTH + PATH - t]) for (let k = 0; k + 1 < starts.length; k++) if (starts[k + 1][0] > starts[k][1] + 0.3) b.parapet(starts[k][1], z, starts[k + 1][0], z);
+    const starts = b.solids.filter(({ y0, y1, z0, z1 }) => y0 === -THICK && y1 === 0 && z1 - z0 > whole / 2).map(({ x0, x1 }) => [x0, x1]).sort((p, q) => p[0] - q[0]);
+    for (const z of [-PATH + t, -whole + PATH - t]) for (let k = 0; k + 1 < starts.length; k++) if (starts[k + 1][0] > starts[k][1] + 0.3) b.parapet(starts[k][1], z, starts[k + 1][0], z);
   } else if (theme === 'lake') {
     lake(b, width, gaps);
     body(b, -half, half, -THICK);
-    for (const side of [-1, 1] as const) sideParapet(b, side * (half - PARAPET.thick / 2), { z1: 0, z0: -LENGTH, y1: 0, y0: 0 }, () => 0, true, gaps[side]);
+    for (const side of [-1, 1] as const) sideParapet(b, side * (half - PARAPET.thick / 2), { z1: 0, z0: -whole, y1: 0, y0: 0 }, () => 0, true, gaps[side]);
+  } else if (theme === 'wild') {
+    const bottom = wild(b, width, climb);
+    low = bottom + THICK;
+    body(b, -half, half, bottom);
   } else {
-    const side = besideCastle(number);
-    const wings = side ? wingsOf(planOf(side === 'before' ? stretch + 1 : stretch), width, side === 'before' ? 0 : 1) : [];
-    const bottom = land(b, width, climb, side, wings, beside);
+    const near = side === 'after' || side === 'both' ? wingsOf(planOf(stretch), width, 1) : [];
+    const far = side === 'before' || side === 'both' ? wingsOf(planOf(stretch + 1), width, 0) : [];
+    const bottom = land(b, width, climb, side, [near, far], beside);
     low = bottom + THICK;
     body(b, -half, half, bottom);
   }
   // Where the next one is narrower, there is a brink to stop at.
-  for (const [other, z, y] of [[before, -PARAPET.thick / 2, 0], [after, -LENGTH + PARAPET.thick / 2, climb]] as const) {
+  for (const [other, z, y] of [[before, -PARAPET.thick / 2, 0], [after, -whole + PARAPET.thick / 2, climb]] as const) {
     if (!other || other >= width) continue;
     for (const side of [-1, 1]) b.parapet(side * (other / 2), z, side * half, z, y);
   }

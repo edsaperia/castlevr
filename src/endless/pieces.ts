@@ -4,7 +4,7 @@ import { pointedArch, slab } from '../props/arches';
 import { box } from '../props/parts';
 import { spread, type Builder, type Way } from './builder';
 import { TALL, WINDOWS } from './pictures';
-import { RISE } from './rise';
+import { RISE } from './layout';
 
 /** How far out a spire goes at some heights, as shares of its foot and of its height, as in the castle generator. */
 const SPIRE = [[1, 0], [0.78, 0.12], [0.4, 0.5], [0.03, 1]] as const;

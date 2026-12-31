@@ -116,12 +116,16 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
     pen.shadowColor = '#000';
     pen.shadowBlur = 8;
     for (let k = 0; k < 2; k++) {
+      /** As small as it has to be to fit. */
+      const write = (text: string, y: number, size: number, weight = '') => {
+        pen.font = `${weight}${size}px Georgia, serif`;
+        pen.font = `${weight}${Math.floor(size * Math.min(1, 500 / pen.measureText(text).width))}px Georgia, serif`;
+        pen.fillText(text, 256, y);
+      };
       pen.fillStyle = '#ffd98a';
-      pen.font = '600 46px Georgia, serif';
-      pen.fillText(name, 256, 54, 500);
+      write(name, 54, 46, '600 ');
       pen.fillStyle = '#fff';
-      pen.font = '30px Georgia, serif';
-      pen.fillText(more, 256, 102, 500);
+      write(more, 102, 30);
     }
     picture.needsUpdate = true;
   }

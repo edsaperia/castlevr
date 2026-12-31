@@ -7,10 +7,10 @@ import { stoneOf } from '../materials/houseStone';
 import { surfacePicture, tilingSurface } from '../materials/library';
 import type { HouseName } from '../houses';
 
-const thread = self as unknown as { onmessage: ((event: MessageEvent<{ order: Order; spans: Spans; run: number } | { house: HouseName; seed: number } | 'paint'>) => void) | null; postMessage(message: unknown, handedOver: Transferable[]): void };
+const thread = self as unknown as { onmessage: ((event: MessageEvent<{ order: Order; spans: Spans; run: number } | { house: HouseName; seed: number } | { camo: Uint8Array }>) => void) | null; postMessage(message: unknown, handedOver: Transferable[]): void };
 thread.onmessage = ({ data }) => {
-  if (data === 'paint') {
-    const sheet = paintSheet();
+  if ('camo' in data) {
+    const sheet = paintSheet(data.camo);
     thread.postMessage(sheet, [sheet.buffer]);
     return;
   }

@@ -356,7 +356,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       bridge.begin({ seed: isSame ? bridge.seed() : wanted.seed ?? Math.floor(Math.random() * 1e5), width, number });
       isAsked = true;
     }, () => {
-      if (isAsked) bridge.keep(number);
+      if (isAsked) bridge.keep(bridge.startsAt(number));
       return bridge.isReady();
     }, () => {
       settle(true);
@@ -364,7 +364,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       stoodOn = number;
       goTo(bridge.entryOf(number), true);
       skies = { from: bridge.skyOn(number), to: bridge.skyOn(number), part: 1 };
-      if (!isSame) hoard.tell('The endless bridge', `Land of the ${bridge.factionAt(place).name}`);
+      if (!isSame) hoard.tell('The endless bridge', bridge.factionsAt(place).map(({ name }) => name).join(' & '));
     });
   }
   const toCastle = () => travel(() => {}, () => true, () => {
@@ -601,7 +601,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     if (!isOnBridge) sight.look(place);
     else if (trip?.phase !== 'away') {
       const number = bridge.numberAt(place);
-      if (bridge.keep(number)) {
+      if (bridge.keep(bridge.farOf(place))) {
         hunt.foes.forget();
         rain.forget();
       }
@@ -609,7 +609,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       if (number > stoodOn && !trip) {
         stoodOn = number;
         try { localStorage.setItem(BEST, String(best)); } catch { /* Then it is forgotten. */ }
-        if (bridge.isGate(number)) hoard.tell(`Land of the ${bridge.factionAt(place).name}`, `${bridge.factionAt(place).known[0].toUpperCase()}${bridge.factionAt(place).known.slice(1)}`);
+        // Whoever was left upstairs shoots after them.
+        const guards = hunt.foes.guardsOf(bridge.castleOf(number));
+        if (bridge.isLeft(number) && mood !== 'off') hoard.tell(guards ? `${guards} ${guards === 1 ? 'guard' : 'guards'} left upstairs` : 'The castle is cleared', guards ? 'Mind your back' : 'Nobody is left to shoot after you');
+        if (bridge.isGate(number)) {
+          const two = bridge.factionsAt(place);
+          const known = two.map((one) => one.known).join('; ');
+          hoard.tell(two.map(({ name }) => name).join(' & '), `${known[0].toUpperCase()}${known.slice(1)}`);
+        }
       }
       lamps.enter(bridge.sites(), bridge.fires());
     }

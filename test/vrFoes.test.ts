@@ -41,9 +41,12 @@ describe('the mechs', () => {
 
   it('find the player, shoot at them, and hit one who stands still', () => {
     for (const [seed, player] of spots.entries()) {
-      const { pass } = createFoes(createRng(seed + 20), KINDS);
+      // Now and then one that lobs shells has no luck for minutes, and so there are several goes.
       const told = new Map<string, number>();
-      for (let k = 0; k < 120 / TIME; k++) for (const { kind } of pass(TIME, player)) told.set(kind, (told.get(kind) ?? 0) + 1);
+      for (const go of [0, 1, 2]) {
+        const { pass } = createFoes(createRng(seed + 20 + 50 * go), KINDS);
+        for (let k = 0; k < 60 / TIME; k++) for (const { kind } of pass(TIME, player)) told.set(kind, (told.get(kind) ?? 0) + 1);
+      }
       expect((told.get('shoots') ?? 0) + (told.get('spins') ?? 0), `${seed}`).toBeGreaterThan(3);
       expect(told.get('hurts') ?? 0, `${seed}`).toBeGreaterThan(0);
     }

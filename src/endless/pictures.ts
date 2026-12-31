@@ -1,8 +1,7 @@
-// The painted things of the bridge's castles, all on one sheet: the castle generator's stained glass, and the banners of its houses.
-import { HOUSE_NAMES } from '../houses';
+// The painted things of the bridge's castles, all on one sheet: the castle generator's stained glass, and the banners of the factions that hold them.
 import { stainedGlassPointedWindow, stainedGlassRoseWindow, stainedGlassTraceriedWindow } from '../materials/glass';
-import { liveryArms } from '../materials/flags';
-import { bannerCloth } from '../materials/heraldry';
+import { hash01 } from '../materials/noise';
+import { FACTIONS } from './factions';
 import type { Surface } from '../materials/surface';
 
 export const SHEET = 2048;
@@ -20,11 +19,14 @@ export const WINDOWS: Readonly<Record<Shape, readonly Spot2[]>> = {
   rose: [across(1024, 1424, 384, 1)],
   wide: [across(1408, 0, 384, TALL.wide), across(1408, 848, 384, TALL.wide)],
 };
-/** A banner for each of the houses, by their order in `HOUSE_NAMES`. */
-export const BANNERS: readonly Spot2[] = HOUSE_NAMES.map((_, k) => ({ x: 1792 + (k % 2) * 128, y: Math.floor(k / 2) * 256, wide: 128, high: 256 }));
+/** A banner for each of the factions, by their order: a castle's are made of the left half of one and the right half of another. */
+export const BANNERS: readonly Spot2[] = FACTIONS.map((_, k) => ({ x: 1792 + (k % 2) * 128, y: Math.floor(k / 2) * 256, wide: 128, high: 256 }));
+/** The mechs' camouflages are pictures of so many pixels each way, of four colours, one after another and four pixels to a byte. */
+const CAMO = 256;
+const GOLD = [214, 168, 72];
 
 /** Paints them all, which takes some seconds. The alpha of what light comes through is full, and of all else none. */
-export function paintSheet(): Uint8Array<ArrayBuffer> {
+export function paintSheet(camo: Uint8Array): Uint8Array<ArrayBuffer> {
   const sheet = new Uint8Array(SHEET * SHEET * 4);
   const lay = ({ width, height, colour, glow }: Surface, { x, y, wide, high }: Spot2) => {
     for (let b = 0; b < high; b++) for (let a = 0; a < wide; a++) {
@@ -41,6 +43,18 @@ export function paintSheet(): Uint8Array<ArrayBuffer> {
       lay(shape === 'rose' ? stainedGlassRoseWindow(seed) : shape === 'wide' || shape === 'great' ? stainedGlassTraceriedWindow(seed, tall) : stainedGlassPointedWindow(seed, tall), spot);
     });
   }
-  HOUSE_NAMES.forEach((house, k) => lay(bannerCloth(7, liveryArms(house, 0)), BANNERS[k]));
+  FACTIONS.forEach(({ pattern, colours }, n) => {
+    const { x, y, wide, high } = BANNERS[n];
+    for (let b = 0; b < high; b++) for (let a = 0; a < wide; a++) {
+      const k = pattern * CAMO * CAMO + ((b * CAMO) / high | 0) * CAMO + a;
+      const paint = colours[(camo[k >> 2] >> ((k % 4) * 2)) & 3];
+      // A gilt border, and a seam down the middle where the two halves meet.
+      const edge = Math.abs((a + 0.5) / wide - 0.5) * 2;
+      const isGilt = edge > 0.93 || edge < 0.035;
+      const woven = 0.84 + 0.1 * hash01(a >> 1, b) + ((a + b) % 2 ? 0.03 : -0.03);
+      const own = isGilt ? GOLD : [(paint >> 16) & 255, (paint >> 8) & 255, paint & 255];
+      sheet.set([own[0] * woven, own[1] * woven, own[2] * woven, 0], ((y + b) * SHEET + x + a) * 4);
+    }
+  });
   return sheet;
 }

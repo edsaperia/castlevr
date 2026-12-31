@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { baseOf, themeOf } from '../src/endless/rise';
-import { LENGTH } from '../src/endless/settings';
-import { createBridgeWorld, startOf } from '../src/endless/world';
+import { castlePart, partOf, startOf } from '../src/endless/layout';
+import { createBridgeWorld } from '../src/endless/world';
 import { stepsFrom } from '../src/maze/walking';
 import { sections, waysThrough } from './endlessSections';
 
@@ -10,11 +9,11 @@ export const walkTheBridge = (width: number) => describe(`a bridge ${width} m wi
   it('has several ways forward everywhere, for mechs too', () => {
     const told: string[] = [];
     for (const seed of [1, 2, 3]) {
-      for (const { spots, number } of sections(seed, width, 0, 8)) {
+      for (const { spots, number, long } of sections(seed, width, 0, 11)) {
         const start = spots.flatMap(({ z, size }, k) => (z === (number ? 0 : -6) && size >= 0 ? [k] : []));
-        const end = new Set(spots.flatMap(({ z, size }, k) => (z < -LENGTH + 2 && size >= 0 ? [k] : [])));
+        const end = new Set(spots.flatMap(({ z, size }, k) => (z < -long + 2 && size >= 0 ? [k] : [])));
         const ways = waysThrough(spots, start, end, 4);
-        if (ways < (width < 30 ? 2 : 4)) told.push(`${width} ${seed} ${number} ${themeOf(seed, number)}: ${ways}`);
+        if (ways < (width < 30 ? 2 : 4)) told.push(`${width} ${seed} ${number} ${partOf(seed, number).theme} ${partOf(seed, number).side} ${long}: ${ways}`);
       }
     }
     expect(told).toEqual([]);
@@ -23,12 +22,13 @@ export const walkTheBridge = (width: number) => describe(`a bridge ${width} m wi
     const told: string[] = [];
     let [below, above] = [0, 0];
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const { world, add, remove, entryOf, spotBy, lands } = createBridgeWorld();
-      for (const one of sections(seed, width, 1, 4)) add.call({ remove }, one);
+      const { world, add, remove, entryOf, spotBy, lands } = createBridgeWorld(seed);
+      const first = Array.from({ length: 9 }, (_, k) => k).find((k) => castlePart(seed, k) === 0)!;
+      for (const one of sections(seed, width, first - 1, 4)) add.call({ remove }, one);
       // As a mech of the smallest size walks.
-      const steps = stepsFrom(world.spots, spotBy(entryOf(1)), 0);
-      const inside = world.spots.flatMap((spot, k) => (spot.z < startOf(2) - 8 && spot.z > startOf(4) + 8 && spot.size >= 0 && Math.abs(spot.x) < width / 2 - 1.5 ? [k] : []));
-      const gate = baseOf(seed, 2);
+      const steps = stepsFrom(world.spots, spotBy(entryOf(first - 1)), 0);
+      const inside = world.spots.flatMap((spot, k) => (spot.z < startOf(seed, first) - 8 && spot.z > startOf(seed, first + 2) + 8 && spot.size >= 0 && Math.abs(spot.x) < width / 2 - 1.5 ? [k] : []));
+      const gate = partOf(seed, first).base;
       for (const by of [-12, -6, 0, 6, 12, 18, 24]) {
         const level = gate + by;
         const all = inside.filter((k) => Math.abs(world.spots[k].y - level) < 0.1 && !(world.isUnderSky(world.spots[k]) && steps[k] < 0));
@@ -40,7 +40,7 @@ export const walkTheBridge = (width: number) => describe(`a bridge ${width} m wi
         }
         if (by === 6) above += all.length;
       }
-      if (steps[spotBy(entryOf(4))] < 0) told.push(`${width} ${seed}: no way through`);
+      if (steps[spotBy(entryOf(first + 2))] < 0) told.push(`${width} ${seed}: no way through`);
     }
     expect(told).toEqual([]);
     expect(below).toBeGreaterThan(40);

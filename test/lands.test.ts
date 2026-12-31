@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACTIONS } from '../src/endless/factions';
-import { boundsOf, BUILDERS, landOf, skyOn } from '../src/endless/lands';
-import { castlePart, stretchOf } from '../src/endless/settings';
+import { BUILDERS, landOf, skyOn } from '../src/endless/lands';
+import { boundsOf, castlePart, stretchOf } from '../src/endless/layout';
 import { stoneOf, USUAL_STONE } from '../src/materials/houseStone';
 import { mixSky } from '../src/sky/mixSky';
 import { createSky } from '../src/sky/sky';
@@ -34,10 +34,10 @@ describe('the lands of the bridge', () => {
   });
   it('change at a castle\'s gate', () => {
     for (let number = 0; number < 40; number++) {
-      const [first, past] = boundsOf(stretchOf(number));
+      const [first, past] = boundsOf(3, stretchOf(3, number));
       expect(number >= first && number < past).toBe(true);
-      expect(first === 0 || castlePart(first) === 0).toBe(true);
-      expect(castlePart(past)).toBe(0);
+      expect(first === 0 || castlePart(3, first) === 0).toBe(true);
+      expect(castlePart(3, past)).toBe(0);
     }
   });
   it('have a sky that turns from one into another without a jump', () => {
@@ -64,5 +64,13 @@ describe('the factions', () => {
     expect(new Set(FACTIONS.map(({ ways: { hue: _, ...ways } }) => JSON.stringify(ways))).size).toBe(FACTIONS.length);
     // Not so wide that it cannot be read.
     for (const { known } of FACTIONS) expect(known.length).toBeLessThan(28);
+  });
+  it('shoot a hundred metres far, more or less, and those that do not come fast', () => {
+    const ranges = FACTIONS.map(({ ways }) => ways.range!);
+    const mean = ranges.reduce((sum, one) => sum + one, 0) / ranges.length;
+    expect(mean).toBeGreaterThan(90);
+    expect(mean).toBeLessThan(115);
+    expect(Math.max(...ranges)).toBe(200);
+    for (const { ways } of FACTIONS) if (ways.range! < 75) expect(ways.dashes).toBeDefined();
   });
 });

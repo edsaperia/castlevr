@@ -26,21 +26,24 @@ A day and a night pass in three minutes.
 
 A bridge on arches over an endless sea of clouds, that goes on for as long as you do: gardens, copses, hedge mazes, cloisters, rotundas,
 ruins, ponds, lakes that spill over the sides, and narrow bridges over nothing. It is made from a seed as you walk. Clouds and mechs come
-only from the front, so keep moving. Every 360 m a castle fills the bridge from side to side for 144 m, the first of them 144 m from the start. Each is planned anew: halls,
+only from the front, so keep moving. Castles fill the bridge from side to side for 72 to 288 m, and the gaps between them go from 30 m, where their upper floors are joined, to 300 m. Each is planned anew: halls,
 churches, courts, copses and towers, joined on up to four levels by stairs, galleries and doors, some with sunken floors, and always with
-several ways through. Each is the seat of another mech faction, and beyond it the mechs get bigger. Mind the gaps in the parapet:
+several ways through. Each is held by two mech factions, whose banners hang on it, half of the one's camouflage and half of the other's, and beyond it the mechs get bigger. Mind the gaps in the parapet:
 whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
 
 With each castle a new land begins, to the next castle's gate. The seasons follow each other, with their own leaves, grass and flowers, and snow lying
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.
-Its faction fights in its own way too: snipers with one long shot, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
-They defend their castle: some come out of its gates towards you, and others stand on its balconies and walkways and shoot from there.
+Its factions fight in their own ways too: snipers with one long shot over 200 m, short-ranged ones that dash and leap at you, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
+They defend their castle: some come out of its gates towards you, and others stand on its balconies and walkways and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
 
-The ground goes up and down: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
+The longer gaps have wild country in them: woods of crooked trees, rocks, bushes and tall grass, on ground that is never the same twice, with hills, valleys,
+cliffs, giant steps, or ways side by side at different heights, and streams that find their way down over it and fall over its cliffs.
+
+Elsewhere the ground goes up and down too: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
 several levels, some are left a storey higher or lower than they are entered, and from their upper floors covered wings lead out over the gardens.
 
 The pause also sets its width, from 36 to 108 m. For any other from 24 to 120 m, or to see the same bridge again, open
-`https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (castles begin at 2, 7, 12 and so on).
+`https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
 
 What comes next is in [BACKLOG.md](BACKLOG.md).
 
@@ -58,17 +61,17 @@ walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` 
 draws it.
 
 `src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
-castles are, how long they are and how many sections stand at once. `rise.ts` says how high each section starts and ends, `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
+castles are, how long they are and how many sections stand at once. `layout.ts` says where each castle and gap is and how high each section starts and ends, `section.ts` makes a section from its number and the seed, `layers.ts` keeps surfaces in the same place from flickering through each other, `make.ts` and `worker.ts` do that on another thread,
 `builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, and `castle.ts` plans and builds the castles. `props.ts` and
 `pictures.ts` bring in the original generator's furniture, stained glass and banners.
 `world.ts` has them walked on, `lands.ts` says which season, weather and house a land has, `factions.ts` whose it is and how they fight
-(what that can be is `Ways` in `src/vr/foes.ts`), `ground.ts` makes stairs, valleys, high walks and wings, `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
+(what that can be is `Ways` in `src/vr/foes.ts`), `ground.ts` makes stairs, valleys, high walks and wings, `terrain.ts` the lie of the land in wild country and `wild.ts` what is on it, `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
 
 `src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
 (`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,
 `crackle.ts`, `sounds.ts`), the mechs (`foes.ts` for what they do and `hunt.ts` for how they look), and the whole of it together
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
-`tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied, some of it with an option or two more, from [castle](https://github.com/edsaperia/castle), as it was on
+`tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor); `MECHS` in `bake.ts` lists them, and nightfactor's bodies, heads, shoulders, arms, legs and tracks can be put together there as one likes. Everything else in `src/` is copied, some of it with an option or two more, from [castle](https://github.com/edsaperia/castle), as it was on
 30 December 2026: its stone, windows, vaults, candles, sky and sounds. A change there does not come here by itself.
 
 ## After changing the map

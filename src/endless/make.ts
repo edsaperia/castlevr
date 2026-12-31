@@ -4,13 +4,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveSeed } from '../materials/noise';
 import type { MaterialName } from '../materials/library';
 import type { Solid } from '../maze/solid';
-import { APART, createWalking, findSpots, joinSpots, MARGIN, stepsFrom, type Place, type Spot } from '../maze/walking';
+import { APART, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type Place, type Spot } from '../maze/walking';
 import { weld } from '../maze/weld';
 import { createRng } from '../rng';
 import type { Flame } from './builder';
 import { buildSection, type Order } from './section';
-import { baseOf } from './rise';
-import { castlePart, LENGTH } from './settings';
+import { partOf } from './layout';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
 export type Spans = Partial<Record<MaterialName | 'Dyed', number>>;
@@ -19,6 +18,8 @@ export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glas
 export interface Made {
   number: number;
   width: number;
+  /** Metres from its start to its end. */
+  long: number;
   /** How high up it goes: everything in it is as if it started at 0. How low one can stand in it is from there too. */
   base: number;
   low: number;
@@ -30,7 +31,11 @@ export interface Made {
   spots: Spot[];
   /** Those of its spots that mechs defend a castle from, or come out of. */
   gates: number[];
-  posts: { spot: number; isBalcony: boolean }[];
+  posts: { spot: number; isBalcony: boolean; isRear: boolean; /** Which castle's it is. */ castle: number }[];
+  /** Those on the upper floors of a castle, where the rest of its guards are. */
+  upstairs: number[];
+  /** Where there is room for a giant, in the halls and courts of a castle. */
+  halls: number[];
   /** Where treasures lie, from the same seed each time. */
   treasures: Place[];
 }
@@ -62,11 +67,11 @@ export function nearIn(solids: readonly Solid[], margin: number) {
 }
 
 /** The spots of a section, joined to each other: those along its start are its own, and those along its end the next one's. */
-export function spotsOf(solids: readonly Solid[], width: number, beside: readonly Solid[] = [], climb = 0): Spot[] {
+export function spotsOf(solids: readonly Solid[], width: number, beside: readonly Solid[] = [], climb = 0, long = 72): Spot[] {
   // The pavement goes on at both ends.
-  const beyond = [[0, 3, 0], [-LENGTH - 3, -LENGTH, climb]].map(([z0, z1, y]) => ({ x0: -width / 2, x1: width / 2, y0: y - 1, y1: y, z0, z1 }));
-  const walking = createWalking(nearIn([...solids, ...beside, ...beyond], MARGIN));
-  const spots = findSpots(walking, [-width / 2, width / 2], [-LENGTH + APART, 0]);
+  const beyond = [[0, 4.5, 0], [-long - 4.5, -long, climb]].map(([z0, z1, y]) => ({ x0: -width / 2, x1: width / 2, y0: y - 1, y1: y, z0, z1 }));
+  const walking = createWalking(nearIn([...solids, ...beside, ...beyond], SIZES[SIZES.length - 1].half + 0.1));
+  const spots = findSpots(walking, [-width / 2, width / 2], [-long + APART, 0]);
   const at = new Map<number, number[]>();
   const keyOf = (a: number, b: number) => b * 4096 + a;
   spots.forEach(({ x, z }, k) => {
@@ -78,6 +83,7 @@ export function spotsOf(solids: readonly Solid[], width: number, beside: readonl
 }
 
 export function makeSection(order: Order, spans: Spans): Made {
+  const { long, castle, stretch, base } = partOf(order.seed, order.number);
   const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts } = buildSection(order, (name) => spans[name] ?? 1);
   const lots = mason.shapes().map(([key, shape]) => {
     const [strip, name] = key.split('|');
@@ -87,11 +93,11 @@ export function makeSection(order: Order, spans: Spans): Made {
   if (waters.length) lots.push(lotOf('Water', joined(waters)));
   if (cloth.length) lots.push(lotOf('Cloth', joined(cloth)));
   if (glass.length) lots.push(lotOf('Glass', joined(glass)));
-  const spots = spotsOf(solids, order.width, beside, climb);
+  const spots = spotsOf(solids, order.width, beside, climb, long);
   // Off the way in, and where one can get to.
   const start = spots.findIndex(({ y, z }) => z === 0 && Math.abs(y) < 0.1);
   const steps = stepsFrom(spots, start, -1);
-  const free = spots.filter(({ z }, k) => steps[k] > 0 && z < -8 && z > -LENGTH + 8);
+  const free = spots.filter(({ z }, k) => steps[k] > 0 && z < -8 && z > -long + 8);
   const rng = createRng(deriveSeed(order.seed, `treasure ${order.number}`));
   const treasures: Place[] = [];
   for (let tries = 0; tries < 60 && treasures.length < TREASURES && free.length; tries++) {
@@ -99,7 +105,9 @@ export function makeSection(order: Order, spans: Spans): Made {
     if (treasures.every((other) => Math.hypot(other.x - x, other.z - z) > 18)) treasures.push({ x, y, z });
   }
   // Just inside the gates, on the ground.
-  const gates = castlePart(order.number) === 0 ? spots.flatMap(({ z, y, size }, k) => (size >= 0 && Math.abs(y) < 0.1 && z < -7 && z > -14.5 && steps[k] > 0 ? [k] : [])) : [];
-  const posts = lookouts.flatMap(({ x0, x1, z0, z1, y, isBalcony }) => spots.flatMap((spot, k) => (spot.size >= 0 && Math.abs(spot.y - y) < 0.1 && spot.x > x0 && spot.x < x1 && spot.z > z0 && spot.z < z1 && (!isBalcony || spot.z > (z0 + z1) / 2) ? [{ spot: k, isBalcony }] : [])));
-  return { gates, posts, number: order.number, width: order.width, base: baseOf(order.seed, order.number), low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
+  const gates = castle === 0 ? spots.flatMap(({ z, y, size }, k) => (size >= 0 && Math.abs(y) < 0.1 && z < -7 && z > -14.5 && steps[k] > 0 ? [k] : [])) : [];
+  const posts = lookouts.flatMap(({ x0, x1, z0, z1, y, isBalcony, isRear }) => spots.flatMap((spot, k) => (spot.size >= 0 && Math.abs(spot.y - y) < 0.1 && spot.x > x0 && spot.x < x1 && spot.z > z0 && spot.z < z1 && (!isBalcony || (isRear ? spot.z < (z0 + z1) / 2 : spot.z > (z0 + z1) / 2)) ? [{ spot: k, isBalcony, isRear, castle: castle === undefined && !isRear ? stretch + 1 : stretch }] : [])));
+  const upstairs = castle === undefined ? [] : spots.flatMap(({ y, z, x, size, next }, k) => (size >= 0 && next.length > 4 && y > 5.5 && y < 13 && z < -8 && z > -long + 8 && Math.abs(x) < order.width / 2 - 2 ? [k] : []));
+  const halls = castle === undefined ? [] : spots.flatMap(({ z, size, next }, k) => (size >= 2 && next.length === 8 && z < -14 && z > -long + 3 ? [k] : []));
+  return { gates, posts, upstairs, halls, long, number: order.number, width: order.width, base, low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
 }

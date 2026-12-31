@@ -89,7 +89,7 @@ export function createWalking(near: Near) {
   }
 
   /** How far a straight bolt goes, and the way that what it strikes there faces. */
-  function strikes(from: Place, way: Place, most = 140): { far: number; facing: Place } | undefined {
+  function strikes(from: Place, way: Place, most = 230): { far: number; facing: Place } | undefined {
     const STRIDE = 0.12;
     let before: Place = from;
     for (let far = STRIDE; far < most; far += STRIDE) {
@@ -148,12 +148,12 @@ export type Walking = ReturnType<typeof createWalking>;
 
 export const APART = 1.5;
 /** Sizes of walker, each by half its breadth and its height: a spot lets through all up to one of them. */
-export const SIZES = [{ half: 0.5, tall: 2.3 }, { half: 1.05, tall: 3.4 }, { half: 1.5, tall: 4.3 }] as const;
+export const SIZES = [{ half: 0.5, tall: 2.3 }, { half: 1.05, tall: 3.4 }, { half: 1.5, tall: 4.3 }, { half: 2.2, tall: 5.9 }, { half: 3.4, tall: 9 }] as const;
 export interface Spot extends Place { /** The largest size that has room here, or -1 for the player alone. */ size: number; next: number[] }
 
 
 /** All the spots between two corners of the map, not joined yet. */
-export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [number, number], [z0, z1]: readonly [number, number]): Spot[] {
+export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [number, number], [z0, z1]: readonly [number, number], largest = SIZES.length - 1): Spot[] {
   const spots: Spot[] = [];
   for (let a = Math.ceil(x0 / APART); a * APART <= x1; a++) {
     for (let b = Math.ceil(z0 / APART); b * APART <= z1; b++) {
@@ -162,7 +162,7 @@ export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [numb
         const at = standAt(x, z, y);
         if (at === undefined || Math.abs(at - y) > 0.02) continue;
         let size = -1;
-        while (size < SIZES.length - 1 && standAt(x, z, y, SIZES[size + 1].half, SIZES[size + 1].tall) !== undefined) size++;
+        while (size < largest && standAt(x, z, y, SIZES[size + 1].half, SIZES[size + 1].tall) !== undefined) size++;
         spots.push({ x, y, z, size, next: [] });
       }
     }
@@ -186,14 +186,16 @@ export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: It
   }
 }
 
-export interface Defence { gates: readonly number[]; /** Those on a balcony can only come up into it from inside. */ posts: readonly { spot: number; isBalcony: boolean }[] }
+/** A castle that is held against the player, by a guard that does not grow, and where they stand: on its upper floors if the player is inside it. */
+export interface Hold { castle: number; /** How long the castle is, in sections. */ parts: number; isInside: boolean; /** Those on a balcony can only come up into it from inside, and those in the rear shoot after whoever has gone by. */ posts: readonly { spot: number; isBalcony: boolean; isRear: boolean }[]; /** Where there is room for a giant to wait, in its halls and courts. */ halls: readonly number[] }
+export interface Defence { gates: readonly number[]; holds: readonly Hold[] }
 /** A world to walk, shoot and be hunted in. Its spots may change: one that is gone has a `size` of -2. */
 export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | 'strikes'> {
   readonly spots: readonly Spot[];
   isUnderSky(at: Place): boolean;
   /** Whether mechs may come here, for a player who is there. */
   comesHere(at: Place, player: Place): boolean;
-  /** Where there is a castle to be defended against a player who is here: the spots inside its gates that mechs come out of, and those that look down from it. */
+  /** Where there is a castle to be defended against a player who is here: the spots inside its gates that mechs come out of, and the castles that are held. */
   defence?(player: Place): Defence;
   /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */
   tallest?(player: Place): number;

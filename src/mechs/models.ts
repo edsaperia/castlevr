@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { shaded } from '../maze/stone';
 import file from './mechs.bin?url';
 
-export interface MechPart { is: 'root' | 'leg' | 'pelvis' | 'torso' | 'head' | 'arm' | 'launcher' | 'spin'; /** What it turns about, in heights of the mech. */ at: [number, number, number]; /** The part that it moves with. */ on: number }
+export interface MechPart { is: 'root' | 'leg' | 'pelvis' | 'torso' | 'head' | 'arm' | 'launcher' | 'spin' | 'base' | 'wheel' | 'tread'; /** What it turns about, in heights of the mech. */ at: [number, number, number]; /** The part that it moves with. */ on: number;
+  /** Of tracks: how broad a wheel is, and how far the treads of a side go on, or how far they turn round an end, until each is where the next one was. */
+  round?: number; slide?: [number, number]; turn?: number }
 export interface MechModel {
   name: string;
   tall: number;
@@ -67,6 +69,8 @@ export function wear(mesh: THREE.Mesh, paint: MechPaint | undefined): void {
   worn.value = (paint && painted.get(paint)) ?? own;
 }
 
+/** All of the camouflages, once the mechs are there. */
+export const camouflages = (): Uint8Array => patterns ?? new Uint8Array((SIZE * SIZE * 5) / 4);
 export async function loadMechs(): Promise<MechModel[]> {
   const buffer = await (await fetch(file)).arrayBuffer();
   const start = new DataView(buffer).getUint32(0, true);

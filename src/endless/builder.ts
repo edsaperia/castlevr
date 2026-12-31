@@ -1,4 +1,5 @@
 // What everything on the endless bridge is put together from: stone that is there to be seen and to be run into. In metres.
+import { laid } from './layers';
 import * as THREE from 'three';
 import type { GardenModel } from '../gardenFitting';
 import type { MaterialName } from '../materials/library';
@@ -13,11 +14,11 @@ import type { Rng } from '../rng';
 import type { Season } from '../sky/settings';
 import { seasonShift } from '../materials/flowers';
 import { SHEET, type Spot2 } from './pictures';
-import { LENGTH, STRIP } from './settings';
+import { STRIP } from './settings';
 import { METRES_PER_UNIT, metres } from '../scale';
 
 /** Somewhere high up to look down from. */
-export interface Lookout extends Area { y: number; isBalcony: boolean }
+export interface Lookout extends Area { y: number; isBalcony: boolean; /** Whether it looks on from the end of a castle, and not down before its gates. */ isRear: boolean }
 export interface Flame { x: number; y: number; z: number; size: number }
 
 /** An area of the plan: `z0` is the end that is further on. */
@@ -69,7 +70,7 @@ export class Builder {
   lift = 0;
 
   /** `rubble` is the colour of the rough stone: the other kinds are painted in their castle's own. */
-  constructor(readonly rng: Rng, readonly rubble: Rgb, spans: (name: MaterialName) => number, readonly season: Season = 'summer') {
+  constructor(readonly rng: Rng, readonly rubble: Rgb, spans: (name: MaterialName) => number, readonly season: Season = 'summer', /** How long the section is. */ readonly long = 72) {
     this.mason = new Mason({ span: spans }, 36);
   }
   get grass(): Rgb { return GRASS[this.season]; }
@@ -85,9 +86,9 @@ export class Builder {
     if (isFine) {
       geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox!;
-      strip = String(Math.min(LENGTH / STRIP - 1, Math.max(0, Math.floor(-(min.z + max.z) / 2 / STRIP))));
+      strip = String(Math.min(Math.ceil(this.long / STRIP) - 1, Math.max(0, Math.floor(-(min.z + max.z) / 2 / STRIP))));
     }
-    this.mason.add(strip, name as MaterialName, geometry, tint, sky, shadow);
+    this.mason.add(strip, name as MaterialName, laid(name, geometry), tint, sky, shadow);
   }
   solid(x: number, z: number, across: number, along: number, y0: number, y1: number, more: Partial<Solid> = {}) {
     this.solids.push({ x0: x - across / 2, x1: x + across / 2, y0: y0 + this.lift, y1: y1 + this.lift, z0: z - along / 2, z1: z + along / 2, ...more });
@@ -159,18 +160,28 @@ export class Builder {
   }
   /** Stained glass. */
   pane(shape: THREE.BufferGeometry, picture: Spot2) { this.glass.push(this.picture(shape, picture).scale(metres(1), metres(1), metres(1))); }
-  /** A house's banner, the castle generator's own, which hangs from `y` down on a wall that faces `turn`, from +z towards +x. */
-  banner(x: number, y: number, z: number, turn: number, width: number, height: number, picture: Spot2, sky: number) {
-    const cloth = new THREE.PlaneGeometry(1, 1, 8, 8);
-    const places = cloth.attributes.position;
-    for (let k = 0; k < places.count; k++) {
-      const [u, v] = [places.getX(k) * 2, places.getY(k) + 0.5];
+  /** A banner of two halves, each with a picture of its own, which hangs from `y` down on a wall that faces `turn`, from +z towards +x. */
+  banner(x: number, y: number, z: number, turn: number, width: number, height: number, pictures: readonly [Spot2, Spot2], sky: number) {
+    const whole = new THREE.PlaneGeometry(1, 1, 8, 8);
+    const corners = whole.attributes.position;
+    for (let k = 0; k < corners.count; k++) {
+      const [u, v] = [corners.getX(k) * 2, corners.getY(k) + 0.5];
       const point = height * 0.13 * (1 - Math.abs(Math.abs(u) - 0.5) * 2);
       const fold = Math.sin(u * 7 + 0.6 + v) * 0.6 + Math.sin(u * 3.1 - v * 4) * 0.4;
-      places.setXYZ(k, (u * width) / 2, -height + height * 0.13 - point + v * (height * 0.87 + point), 0.2 + fold * 0.12 * (1 - v));
+      corners.setXYZ(k, (u * width) / 2, -height + height * 0.13 - point + v * (height * 0.87 + point), 0.2 + fold * 0.12 * (1 - v));
     }
-    cloth.computeVertexNormals();
-    this.picture(cloth, picture).rotateY(turn).translate(x, y, z);
+    whole.computeVertexNormals();
+    // Its corners are listed for each triangle, for the two halves to be apart where they meet.
+    const cloth = whole.toNonIndexed();
+    const places = cloth.attributes.position;
+    const uv = new Float32Array(places.count * 2);
+    for (let k = 0; k < places.count; k++) {
+      const first = k - (k % 3);
+      const isLeft = places.getX(first) + places.getX(first + 1) + places.getX(first + 2) < 0;
+      const { x: px, y: py, wide, high } = pictures[isLeft ? 0 : 1];
+      uv.set([(px + 1 + (places.getX(k) / width + 0.5) * (wide - 2)) / SHEET, (py + 1 + (1 + places.getY(k) / height) * (high - 2)) / SHEET], k * 2);
+    }
+    cloth.setAttribute('uv', new THREE.BufferAttribute(uv, 2)).rotateY(turn).translate(x, y, z);
     const shade = new Uint8Array(places.count * 4).fill(255);
     for (let k = 0; k < places.count; k++) shade[k * 4 + 3] = Math.round(sky * 255);
     this.cloth.push(cloth.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true)).scale(metres(1), metres(1), metres(1)));

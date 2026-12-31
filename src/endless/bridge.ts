@@ -11,15 +11,17 @@ import { metres } from '../scale';
 import { deriveSeed } from '../materials/noise';
 import type { FireSpot, LampSite } from '../vr/lamps';
 import type { Loot, Piece } from '../vr/loot';
-import { factionOf } from './factions';
+import { camouflages } from '../mechs/models';
+import { factionsOf } from './factions';
 import { createHouseSets, HOUSE_STONED } from './houseSets';
-import { boundsOf, landOf, skyOn } from './lands';
+import { landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
-import { baseOf } from './rise';
+import { layerOf } from './layers';
+import { boundsOf, castlePart, numberAt, partOf, START, startOf, stretchOf } from './layout';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
-import { AHEAD, BEHIND, castlePart, fitWidth, STRIP, stretchOf } from './settings';
-import { createBridgeWorld, DEEP, numberAt, START, startOf, widthOf } from './world';
+import { AHEAD, BEHIND, fitWidth, STRIP } from './settings';
+import { createBridgeWorld, DEEP, widthOf } from './world';
 
 const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
 /** How deep the clouds are under it, in metres. */
@@ -28,6 +30,8 @@ const CLOUDS_AT = -62;
 const RISES = { from: -70, for: 5 };
 /** The most that goes to the graphics chip for one picture, in bytes. */
 const SLICE = 220_000;
+/** Sections are kept so much further than they are built. */
+const SLACK = 60;
 /** Small carving is left out beyond this, in metres. */
 const FINE_WITHIN = 48;
 /** As on the walls of the castle. */
@@ -57,7 +61,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     sheet.image = { data, width: SHEET, height: SHEET };
     sheet.needsUpdate = true;
   };
-  painter.postMessage('paint');
+  painter.postMessage({ camo: camouflages().slice() });
   const glass = glassMaterial(uniforms, sheet);
   const cloth = shaded(new THREE.MeshLambertMaterial({ map: sheet, side: THREE.DoubleSide }));
   const flowers = shaded(flowerMaterial('summer'), { value: 1 });
@@ -67,7 +71,9 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   sea.frustumCulled = false;
   object.add(sea);
   const spans: Spans = { ...Object.fromEntries(NAMES.map((name) => [name, library.span(name)])), Dyed: library.span('Carved stone') };
-  const materialOf = (name: Lot['name'], stretch: number) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : name === 'Dyed' ? stoneMaterial(library, 'Carved stone') : stoneMaterial(isStoned(name) ? houses.libraryOf(stretch) : library, name));
+  const plainOf = (name: Lot['name'], stretch: number) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : name === 'Dyed' ? stoneMaterial(library, 'Carved stone') : stoneMaterial(isStoned(name) ? houses.libraryOf(stretch) : library, name));
+  /** Where two of them are in the very same place, the one that is later in the list is seen, and neither flickers through the other. */
+  const materialOf = (name: Lot['name'], stretch: number) => Object.assign(plainOf(name, stretch), layerOf(name));
   // One speck of everything goes through the graphics chip before anybody plays, for its shaders and pictures to be there.
   const speck = new THREE.BufferGeometry();
   for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) speck.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(3 * size), size));
@@ -85,7 +91,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   const bridge = createBridgeWorld();
   const houseOf = (stretch: number) => landOf(seed, stretch).house;
   /** Whether a land's stone is ready to be shown. */
-  const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(number) !== stretch && stretchOf(number) % 2 === stretch % 2));
+  const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(seed, number) !== stretch && stretchOf(seed, number) % 2 === stretch % 2));
   const shown = new Map<number, Shown>();
   let worker: Worker | undefined;
   /** Tells what was asked for before everything was built anew from what is wanted now. */
@@ -124,10 +130,10 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   };
   function show(made: Made) {
     const group = new THREE.Group();
-    group.position.set(0, metres(made.base + RISES.from), metres(startOf(made.number)));
+    group.position.set(0, metres(made.base + RISES.from), metres(startOf(seed, made.number)));
     const fine: Shown['fine'] = [];
     const waiting = made.lots.map((lot) => {
-      const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name, stretchOf(made.number)));
+      const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name, stretchOf(seed, made.number)));
       mesh.name = `${made.number} ${lot.name}`;
       mesh.receiveShadow = lot.name !== 'Water' && lot.name !== 'Glass';
       mesh.matrixAutoUpdate = false;
@@ -136,8 +142,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     });
     const shadow = new THREE.Mesh(geometryOf(made.shadow), casterMaterial);
     shadow.castShadow = true;
-    shadow.position.set(0, metres(made.base), metres(startOf(made.number)));
-    const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y + made.base, z + startOf(made.number)).multiplyScalar(metres(1)), size }));
+    shadow.position.set(0, metres(made.base), metres(startOf(seed, made.number)));
+    const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y + made.base, z + startOf(seed, made.number)).multiplyScalar(metres(1)), size }));
     shown.set(made.number, {
       base: made.base, group, fine, shadow, waiting, fresh: [], age: 0, fires: own,
       sites: own.map(({ at, size }) => ({ at: at.clone().setY(at.y + metres(0.15)), strength: 0.9 + size * 5, reach: REACH })),
@@ -162,8 +168,11 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     relight();
   }
   /** The next that is missing, those ahead first, or nothing. */
-  const missing = (here: number) => {
-    const wanted = [...Array.from({ length: AHEAD + 1 }, (_, k) => here + k), ...Array.from({ length: BEHIND }, (_, k) => here - 1 - k)].filter((number) => number >= 0);
+  const missing = (far: number) => {
+    const here = Math.max(0, numberAt(seed, START - far));
+    const wanted: number[] = [];
+    for (let number = here; partOf(seed, number).far < far + AHEAD; number++) wanted.push(number);
+    for (let number = here - 1; number >= 0 && partOf(seed, number + 1).far > far - BEHIND; number--) wanted.push(number);
     return wanted.find((number) => !shown.has(number) && !ready.some((made) => made.number === number));
   };
 
@@ -191,7 +200,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     },
   };
 
-  bridge.world.tallest = ({ z }) => 1.4 + 0.3 * Math.max(0, numberAt(z)) / 2;
+  bridge.world.tallest = ({ z }) => 1.4 + (0.3 * Math.max(0, START - z)) / 144;
   let floorsFor = '';
   let floors: Place[] = [];
 
@@ -217,15 +226,21 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     skyOn: (number: number) => skyOn(seed, number),
     topAt: bridge.topAt,
     /** How high a section starts. */
-    baseAt: (number: number) => baseOf(seed, number),
-    factionAt: ({ z }: Place) => factionOf(seed, numberAt(z)),
+    baseAt: (number: number) => partOf(seed, number).base,
+    /** The two factions of the land here. */
+    factionsAt: ({ z }: Place) => factionsOf(seed, numberAt(seed, z)),
+    factionAt: ({ z }: Place, which: 0 | 1) => factionsOf(seed, numberAt(seed, z))[which],
     /** Which section somebody is on, how far they have come, in metres, and how far they ever got this time. */
-    numberAt: ({ z }: Place) => Math.max(0, numberAt(z)),
+    numberAt: ({ z }: Place) => Math.max(0, numberAt(seed, z)),
     farOf: ({ z }: Place) => Math.max(0, Math.round(START - z)),
     farthest: () => farthest,
     seed: () => seed,
     width: () => width,
-    isGate: (number: number) => castlePart(number) === 0,
+    /** How far from the start a section begins, which castle it is of, or was the last before it, and whether that has just been left. */
+    startsAt: (number: number) => partOf(seed, number).far,
+    castleOf: (number: number) => stretchOf(seed, number),
+    isLeft: (number: number) => { const { side } = partOf(seed, number); return side === 'after' || side === 'both'; },
+    isGate: (number: number) => castlePart(seed, number) === 0,
     /** Starts it all over: from a new seed, or as wide as is wanted now, at whichever section. */
     begin(options: { seed?: number; width?: number; number?: number }) {
       if (options.seed !== undefined && options.seed !== seed) {
@@ -242,24 +257,26 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       lying = [];
       lyingFor = '';
       for (const number of [...shown.keys()]) drop(number);
+      bridge.use(seed);
     },
     /** Whether enough of it stands to walk on. */
-    isReady: () => isDressed(stretchOf(from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
+    isReady: () => isDressed(stretchOf(seed, from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
     /** Builds and drops, for a player who is here, or who is about to be. It gives the sections that are gone. */
-    keep(here: number): boolean {
+    keep(far: number): boolean {
       let isGone = false;
       for (const number of [...shown.keys()]) {
-        // One more is kept than is asked for, or walking to and fro over a border would have them built again and again.
-        if (number >= here - BEHIND - 1 && number <= here + AHEAD + 1) continue;
+        // More is kept than is asked for, or walking to and fro over a border would have them built again and again.
+        if (partOf(seed, number + 1).far > far - BEHIND - SLACK && partOf(seed, number).far < far + AHEAD + SLACK) continue;
         drop(number);
         isGone = true;
       }
-      const next = missing(here);
+      const next = missing(far);
+      const here = Math.max(0, numberAt(seed, START - far));
       if (next !== undefined && asked === undefined) ask(next);
       houses.pass();
       // The stone of the land that the player is in, and then of the next.
-      if (isDressed(stretchOf(here))) isDressed(stretchOf(here) + 1);
-      if (ready.length && isDressed(stretchOf(ready[0].number))) {
+      if (isDressed(stretchOf(seed, here))) isDressed(stretchOf(seed, here) + 1);
+      if (ready.length && isDressed(stretchOf(seed, ready[0].number))) {
         const made = ready.shift()!;
         if (!shown.has(made.number)) show(made);
       }
@@ -271,12 +288,11 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       uniforms.horizon.value.copy(sky.horizon);
       uniforms.light.value = sky.light;
       uniforms.fog.value.set(sky.fog.near, sky.fog.far);
-      const here = Math.max(0, numberAt(eye.z));
-      const winter = [here - 2, here, here + AHEAD + 1].map(stretchOf).find((stretch) => landOf(seed, stretch).season === 'winter');
+      const winter = [...shown.keys()].sort((p, q) => p - q).map((number) => stretchOf(seed, number)).find((stretch) => landOf(seed, stretch).season === 'winter');
       if (winter === undefined) setSnow(0, 0);
       else {
-        const [first, past] = boundsOf(winter);
-        setSnow(metres(startOf(past)), metres(startOf(first)));
+        const [first, past] = boundsOf(seed, winter);
+        setSnow(metres(startOf(seed, past)), metres(startOf(seed, first)));
       }
       farthest = Math.max(farthest, Math.round(START - eye.z));
       sea.position.x = metres(eye.x);
@@ -303,7 +319,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
           if (!left) casters.add(one.shadow);
         }
         for (const { mesh, strip } of one.fine) {
-          const middle = startOf(number) - (strip + 0.5) * STRIP;
+          const middle = startOf(seed, number) - (strip + 0.5) * STRIP;
           mesh.visible = Math.abs(middle - eye.z) < FINE_WITHIN + STRIP / 2 || !mesh.frustumCulled;
         }
       }

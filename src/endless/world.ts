@@ -2,15 +2,11 @@
 // metres, and the bridge goes on towards -z for ever.
 import { hash01 } from '../materials/noise';
 import type { Solid } from '../maze/solid';
-import { APART, createWalking, MARGIN, spotBy, type Place, type Spot, type World } from '../maze/walking';
+import { APART, createWalking, MARGIN, spotBy, type Hold, type Place, type Spot, type World } from '../maze/walking';
 import type { Made } from './make';
-import { besideCastle } from './rise';
-import { castlePart, fitWidth, LENGTH, VARIES } from './settings';
+import { castlePart, layoutOf, numberAt, partOf, startOf, stretchOf } from './layout';
+import { fitWidth, VARIES } from './settings';
 
-/** Where it starts: far from the castle, and on the walkers' net. */
-export const START = -900;
-export const startOf = (number: number) => START - number * LENGTH;
-export const numberAt = (z: number) => Math.floor((START - z) / LENGTH);
 /** Mechs and clouds come at least this far ahead of the player. */
 const AHEAD = 5;
 /** One falls this far before the clouds take them, and lands on whatever is no deeper under the lowest ground than `CATCHES`. */
@@ -18,11 +14,12 @@ export const DEEP = 17;
 const CATCHES = 3.4;
 
 /** Has as many as are needed of something that varies from section to section, the same each time. */
-export const widthOf = (seed: number, number: number, width: number) => fitWidth(width * (number < 1 || castlePart(number) !== undefined || besideCastle(number) ? 1 : VARIES[Math.floor(hash01(seed % 65521, number + 7) * VARIES.length)]));
+export const widthOf = (seed: number, number: number, width: number) => fitWidth(width * (number < 1 || castlePart(seed, number) !== undefined || partOf(seed, number).side ? 1 : VARIES[Math.floor(hash01(seed % 65521, number + 7) * VARIES.length)]));
 
 interface Standing { made: Made; solids: Solid[]; cells: number[]; spots: number[]; treasures: Place[] }
 
-export function createBridgeWorld() {
+/** `seed` is the one that its sections are made from. */
+export function createBridgeWorld(seed = 1) {
   const PART = 2;
   const keyOf = (a: number, b: number) => b * 4096 + a;
   const cells = new Map<number, Solid[]>();
@@ -45,7 +42,7 @@ export function createBridgeWorld() {
     return found;
   };
   function join(number: number) {
-    const border = startOf(number);
+    const border = startOf(seed, number);
     const [mine, theirs] = [along(number, border), along(number - 1, border + APART)];
     const isLevel = (y: number, k: number) => Math.abs(spots[k].y - y) <= 1.1;
     for (const [a, all] of mine) for (const k of all) {
@@ -66,19 +63,21 @@ export function createBridgeWorld() {
     isUnderSky: (at) => !walking.isCovered(at),
     comesHere: (at, player) => at.z < player.z - AHEAD,
     defence(player) {
-      const here = Math.max(0, numberAt(player.z));
-      let gate = here;
-      while (castlePart(gate) !== 0) gate++;
-      // Once inside there is no more to come out of it.
-      const own = (number: number) => standing.get(number);
-      const [castle, before] = [gate > here ? own(gate) : undefined, gate > here ? own(gate - 1) : undefined];
-      return {
-        gates: castle?.made.gates.map((k) => castle.spots[k]) ?? [],
-        posts: [castle, before].flatMap((one) => one?.made.posts.map(({ spot, isBalcony }) => ({ spot: one.spots[spot], isBalcony })) ?? []),
-      };
+      const here = Math.max(0, numberAt(seed, player.z));
+      const [castle, isInside] = [stretchOf(seed, here), castlePart(seed, here) !== undefined];
+      const postsOf = (of: number, isRear: boolean) => [...standing.values()].flatMap(({ made, spots: own }) => made.posts.filter((one) => one.castle === of && one.isRear === isRear).map(({ spot, isBalcony }) => ({ spot: own[spot], isBalcony, isRear })));
+      const hallsOf = (of: number) => [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === of ? made.halls.map((k) => own[k]) : []));
+      const holds: Hold[] = [{ castle: castle + 1, halls: hallsOf(castle + 1), parts: layoutOf(seed).stretch(castle + 1).parts, posts: postsOf(castle + 1, false), isInside: false }];
+      // Whoever still holds the castle that the player is in, or has left.
+      if (castle && isInside) holds.unshift({ castle, halls: hallsOf(castle), parts: layoutOf(seed).stretch(castle).parts, isInside, posts: [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.upstairs.map((k) => ({ spot: own[k], isBalcony: false, isRear: false })) : [])) });
+      else if (castle) holds.unshift({ castle, halls: [], parts: layoutOf(seed).stretch(castle).parts, isInside, posts: postsOf(castle, true) });
+      const gates = isInside ? [] : [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle + 1 ? made.gates.map((k) => own[k]) : []));
+      return { gates, holds };
     },
   };
   return {
+    /** From now on it is made from another seed: nothing of the old one may stand. */
+    use(next: number) { seed = next; },
     world,
     walkOff: walking.walkOff,
     /** How high the highest thing here goes, or far down if there is none. */
@@ -87,7 +86,7 @@ export function createBridgeWorld() {
     /** Puts a section where it belongs. */
     add(made: Made) {
       if (standing.has(made.number)) this.remove(made.number);
-      const from = startOf(made.number);
+      const from = startOf(seed, made.number);
       const solids = made.solids.map((solid) => ({ ...solid, y0: solid.y0 + made.base, y1: solid.y1 + made.base, z0: solid.z0 + from, z1: solid.z1 + from }));
       const used = new Set<number>();
       for (const solid of solids) {
@@ -125,7 +124,7 @@ export function createBridgeWorld() {
     /** What stops somebody who falls from here, if anything does that they can walk on from. */
     lands(at: Place): number | undefined {
       const y = walking.groundUnder(at);
-      const here = standing.get(numberAt(at.z))?.made;
+      const here = standing.get(numberAt(seed, at.z))?.made;
       return y !== undefined && y > (here ? here.base + here.low : 0) - CATCHES ? y : undefined;
     },
     /** Where to put somebody back: a spot near here with room round it. */
@@ -144,8 +143,8 @@ export function createBridgeWorld() {
     },
     /** The start of a section, in the open. */
     entryOf(number: number): Place {
-      const row = (standing.get(number)?.spots ?? []).map((k) => spots[k]).filter(({ size, z, y }) => size > 0 && Math.abs(y - baseAt(number)) < 0.2 && Math.abs(z - (startOf(number) - 3)) < 1.6);
-      const { x, y, z } = row.sort((p, q) => Math.abs(p.x) - Math.abs(q.x))[0] ?? { x: 0, y: baseAt(number), z: startOf(number) - 3 };
+      const row = (standing.get(number)?.spots ?? []).map((k) => spots[k]).filter(({ size, z, y }) => size > 0 && Math.abs(y - baseAt(number)) < 0.2 && Math.abs(z - (startOf(seed, number) - 3)) < 1.6);
+      const { x, y, z } = row.sort((p, q) => Math.abs(p.x) - Math.abs(q.x))[0] ?? { x: 0, y: baseAt(number), z: startOf(seed, number) - 3 };
       return { x, y, z };
     },
     spotBy: (at: Place) => spotBy(spots, at),

@@ -17,6 +17,8 @@ const HURTS = 0.8;
 /** And that pass at least from one "oof" to the next. */
 const OOFS = 1;
 const AWWS = 1.7;
+/** Seconds until all of a mech is sent to the graphics card. */
+const SENT_IN = 3;
 /** Steps are heard close by, and hardly from where a mech likes to stand. */
 const STEPS_FALL = [5, 2] as const;
 const PINK = new THREE.Color(1, 0.25, 0.5);
@@ -54,16 +56,16 @@ export interface Hunt {
   /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
   befriend(isFriendly: boolean): void;
   /** Takes them to another world, where they wear and fight as `paintAt` says for the place that they come to. */
-  enter(world: World, paintAt?: (at: Place) => HuntFaction | undefined): void;
+  enter(world: World, paintAt?: (at: Place, which: 0 | 1) => HuntFaction | undefined): void;
   /** Whether a hand points right at one. */
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
 }
 
 export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D, felled: (at: Place, height: number) => void): Hunt {
   let world: World = LABYRINTH;
-  let paintAt: ((at: Place) => HuntFaction | undefined) | undefined;
+  let paintAt: ((at: Place, which: 0 | 1) => HuntFaction | undefined) | undefined;
   // Those with barrels that go round have miniguns, and the rest lob shells.
-  const kinds: FoeKind[] = models.map((model) => ({ tall: model.tall, across: model.across, muzzle: model.muzzle, gun: model.parts.some(({ is }) => is === 'spin') ? 'minigun' : 'shells' }));
+  const kinds: FoeKind[] = models.map((model) => ({ tall: model.tall, across: model.across, muzzle: model.muzzle, gun: model.parts.some(({ is }) => is === 'spin') ? 'minigun' : 'shells', isTracked: model.parts.some(({ is }) => is === 'wheel') }));
   const foes = createFoes(Math.random, kinds);
   let isFriendly = false;
   const hearts = createHearts();
@@ -90,7 +92,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     const shadow = new THREE.Mesh(shade, shadeMaterial);
     shadow.frustumCulled = false;
     object.add(mesh, shadow);
-    return { mesh, shadow, parts, isAbout: false, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
+    return { mesh, shadow, parts, isAbout: false, isTracked: parts.some(({ is }) => is === 'wheel'), shownFor: 0, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
   });
   // Red round the edge of what the player sees, and always there, so that no shader is built as they are first hit.
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), new THREE.ShaderMaterial({
@@ -115,12 +117,16 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
 
   /** A leg goes back with the ground while its foot is down, and is lifted forward again. */
   function pose(foe: Foe, player: Player | undefined, seconds: number) {
-    const { mesh, parts, bones, rest } = drawn[foe.kind];
+    const { mesh, parts, bones, rest, isTracked } = drawn[foe.kind];
     const phase = foe.walked / (strideOf(foe) * 2);
     // Its weight goes over the foot that is down.
-    const sway = Math.sin(phase * 2 * Math.PI);
-    const bob = Math.abs(Math.cos(phase * 2 * Math.PI));
-    inUnits(foe.at, mesh.position);
+    const sway = isTracked ? 0 : Math.sin(phase * 2 * Math.PI);
+    const bob = isTracked ? 0 : Math.abs(Math.cos(phase * 2 * Math.PI));
+    // How far its tracks have gone round, in heights.
+    const rolled = foe.walked / foe.height;
+    const pitch = parts.find(({ slide }) => slide)?.slide;
+    const part = pitch ? (rolled / Math.hypot(...pitch)) % 1 : 0;
+    inUnits(foe.at, mesh.position).y += metres(foe.hop);
     mesh.rotation.set(0, foe.turn, 0);
     mesh.scale.setScalar(metres(foe.height));
     let [aside, up] = [0, 0];
@@ -130,17 +136,22 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       up = foe.spun >= 0 ? foe.up : THREE.MathUtils.clamp(Math.atan2(player.eye.y - 0.35 - foe.at.y - foe.height * 0.7, Math.hypot(player.eye.x - foe.at.x, player.eye.z - foe.at.z)), -0.6, 0.7);
     }
     const ease = Math.min(1, seconds * 3);
-    parts.forEach(({ is, at: from }, k) => {
+    parts.forEach(({ is, at: from, slide, turn, round }, k) => {
       const bone = bones[k];
       bone.position.copy(rest[k]);
       bone.scale.setScalar(1);
       if (is === 'leg') {
-        const part = (((phase + (from[0] > 0 ? 0.5 : 0)) % 1) + 1) % 1;
-        const isDown = part < 0.5;
-        const reach = isDown ? 1 - part * 4 : -Math.cos((part - 0.5) * 2 * Math.PI);
+        const step = (((phase + (from[0] > 0 ? 0.5 : 0)) % 1) + 1) % 1;
+        const isDown = step < 0.5;
+        const reach = isDown ? 1 - step * 4 : -Math.cos((step - 0.5) * 2 * Math.PI);
         bone.rotation.set(Math.asin(Math.min(0.9, (0.15 / from[1]) * 1)) * reach, 0, 0);
-        bone.position.y += isDown ? 0 : 0.05 * Math.sin((part - 0.5) * 2 * Math.PI);
-      } else if (is === 'pelvis') {
+        bone.position.y += isDown ? 0 : 0.05 * Math.sin((step - 0.5) * 2 * Math.PI);
+      } else if (is === 'wheel') bone.rotation.set(-rolled / round!, 0, 0);
+      else if (is === 'tread') {
+        bone.rotation.set(turn ? -turn * part : 0, 0, 0);
+        if (slide) { bone.position.z += slide[0] * part; bone.position.y += slide[1] * part; }
+      } else if (is === 'base') bone.rotation.set(0, 0, 0);
+      else if (is === 'pelvis') {
         bone.position.y += 0.008 * bob;
         bone.rotation.set(0, 0.06 * sway, 0.02 * sway);
       } else if (is === 'torso') {
@@ -189,7 +200,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     enter(next, paint) {
       world = next;
       paintAt = paint;
-      foes.enter(next, paint && ((at) => paint(at)?.ways));
+      foes.enter(next, paint && ((at, which) => paint(at, which)?.ways));
     },
     befriend(friendly) { isFriendly = friendly; },
     isAimedAt(from, direction) {
@@ -222,7 +233,9 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
             const deep = (1.75 / foe.height) ** 0.95;
             if (told.kind === 'steps') {
               // Friendly ones go on tiptoe.
-              if (!isFriendly) sounds.play('tread', 0.35 * foe.height ** 0.6, 1.45 * deep, at, STEPS_FALL);
+              // Tracks rattle, and do not stamp.
+              if (!isFriendly && kinds[foe.kind].isTracked) sounds.play('tread', 0.14, 3.2 * deep, at, STEPS_FALL);
+              else if (!isFriendly) sounds.play('tread', 0.35 * foe.height ** 0.6, 1.45 * deep, at, STEPS_FALL);
             }
             else if (told.kind === 'shoots') {
               // What goes fast cracks, and what is heavy coughs.
@@ -258,10 +271,12 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
         const { mesh, shadow } = own;
         if (own.isAbout !== (foe.state !== 'none')) {
           own.isAbout = !own.isAbout;
-          if (own.isAbout) wear(mesh, paintAt?.(foe.at));
+          if (own.isAbout) wear(mesh, paintAt?.(foe.at, foe.which));
         }
-        // One that is not about is still drawn, too small to see, so that no shader is built as it comes.
+        // One that is not about is still drawn for a while at first, too small to see, so that nothing is built or sent as it comes.
+        mesh.visible = shadow.visible = foe.state !== 'none' || own.shownFor < SENT_IN;
         if (foe.state === 'none') {
+          own.shownFor += seconds;
           mesh.scale.setScalar(1e-5);
           shadow.scale.setScalar(1e-5);
           continue;

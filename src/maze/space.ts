@@ -31,7 +31,7 @@ export function isUnderSky({ x, y, z }: Place): boolean {
 }
 
 export const SPOTS: readonly Spot[] = (() => {
-  const spots = findSpots(walking, [LEFT + 2, -LEFT - 2 + CELL], [BACK + 2, BACK + 2 + ROOMS.length * CELL]);
+  const spots = findSpots(walking, [LEFT + 2, -LEFT - 2 + CELL], [BACK + 2, BACK + 2 + ROOMS.length * CELL], 2);
   const at = new Map<string, number[]>();
   spots.forEach(({ x, z }, k) => {
     const key = `${Math.round(x / APART)} ${Math.round(z / APART)}`;
@@ -43,4 +43,4 @@ export const SPOTS: readonly Spot[] = (() => {
 export const spotBy = (at: Place) => spotIn(SPOTS, at);
 export const stepsFrom = (start: number, size: number, most?: number) => stepsIn(SPOTS, start, size, most);
 
-export const LABYRINTH: World = { walkBy, isSolid, canSee, strikes, spots: SPOTS, isUnderSky, comesHere: () => true };
+export const LABYRINTH: World = { walkBy, isSolid, canSee, strikes, spots: SPOTS, isUnderSky, comesHere: () => true, tallest: () => 2.4 };

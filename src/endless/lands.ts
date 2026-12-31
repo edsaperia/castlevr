@@ -2,7 +2,7 @@
 import type { HouseName } from '../houses';
 import { hash01 } from '../materials/noise';
 import { SEASONS, type Season, type Weather } from '../sky/settings';
-import { CASTLE, STRETCH, stretchOf } from './settings';
+import { stretchOf } from './layout';
 
 /** Those houses that have a stone of their own (`houseStone.ts`). */
 export const BUILDERS: readonly HouseName[] = ['crumb', 'dangle', 'drool', 'honk', 'scratch', 'hoot', 'swank'];
@@ -39,9 +39,7 @@ export function landOf(seed: number, stretch: number): Land {
 
 /** The season and the weather on a section: it may turn half way through a land. */
 export function skyOn(seed: number, number: number): { season: Season; weather: Weather } {
-  const stretch = stretchOf(number);
+  const stretch = stretchOf(seed, number);
   const { season, weathers } = landOf(seed, stretch);
-  return { season, weather: weathers[stretchOf(number + 2) > stretch ? 1 : 0] };
+  return { season, weather: weathers[stretchOf(seed, number + 2) > stretch ? 1 : 0] };
 }
-/** The first section of a land, and the first that is no more of it. */
-export const boundsOf = (stretch: number): readonly [number, number] => [stretch ? CASTLE.first + (stretch - 1) * STRETCH : 0, CASTLE.first + stretch * STRETCH];

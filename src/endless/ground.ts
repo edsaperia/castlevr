@@ -6,6 +6,7 @@ import { slab } from '../props/arches';
 import { box, turned } from '../props/parts';
 import { PARAPET, spread, type Builder } from './builder';
 import { TALL, WINDOWS } from './pictures';
+import { smooth } from './terrain';
 import { flight, tower } from './pieces';
 import { bed, bench, rotundaAt, statue } from './places';
 
@@ -15,7 +16,6 @@ export const runOf = (from: number, to: number) => Math.abs(to - from) * LEAN;
 /** A run of ground with its heights at both ends. */
 export interface Run { z1: number; z0: number; y1: number; y0: number }
 export const heightOn = ({ z1, z0, y1, y0 }: Run, z: number) => y1 + (y0 - y1) * Math.min(1, Math.max(0, (z1 - z) / (z1 - z0)));
-const smooth = (from: number, to: number, at: number) => { const t = Math.min(1, Math.max(0, (at - from) / (to - from))); return t * t * (3 - 2 * t); };
 
 /** An outline of z against y, drawn out from one side to the other. */
 export const drawnOut = (points: readonly (readonly [number, number])[], x0: number, x1: number) =>
@@ -171,7 +171,7 @@ export function wing(b: Builder, { x, isRoofed }: Wing, way: 1 | -1, z: number, 
   if (last > covered) {
     viaduct(b, x, WING, run(covered, last), groundAt);
     const { z1, z0 } = run(covered, last);
-    b.lookouts.push({ x0: x - WING / 2, x1: x + WING / 2, z0, z1, y, isBalcony: false });
+    b.lookouts.push({ x0: x - WING / 2, x1: x + WING / 2, z0, z1, y, isBalcony: false, isRear: way < 0 });
   }
   if (!end) return;
   const side = Math.sign(x) || 1;
@@ -180,6 +180,33 @@ export function wing(b: Builder, { x, isRoofed }: Wing, way: 1 | -1, z: number, 
   flight(b, x, z + way * (last + down / 2), way > 0 ? 'n' : 's', WING - 1, down, end.foot, 1, false, y - end.foot);
 }
 export const wingEnds = (long: number, tall: number) => long + 4.5 + tall * LEAN;
+
+/** Lays rolling ground from side to side, by its heights over `foot` at the corners of a net, row by row from the far end. It tells how high it is. */
+export function layField(b: Builder, half: number, { z1, z0 }: Pick<Run, 'z1' | 'z0'>, foot: number, across: number, along: number, heights: number[], isLeftOut?: (i: number, j: number) => boolean) {
+  const long = z1 - z0;
+  const solid: Solid = { x0: -half, x1: half, z0, z1, y0: foot, y1: foot + Math.max(...heights), field: { across, along, heights } };
+  b.solids.push(solid);
+  const net = new THREE.BufferGeometry();
+  const places: number[] = [];
+  for (let j = 0; j <= along; j++) for (let i = 0; i <= across; i++) places.push(-half + (i / across) * 2 * half, foot + heights[j * (across + 1) + i], z0 + (j / along) * long);
+  const index: number[] = [];
+  for (let j = 0; j < along; j++) for (let i = 0; i < across; i++) {
+    if (isLeftOut?.(i, j)) continue;
+    const [p, q, r, s] = [j * (across + 1) + i, j * (across + 1) + i + 1, (j + 1) * (across + 1) + i, (j + 1) * (across + 1) + i + 1];
+    index.push(p, r, s, p, s, q);
+  }
+  net.setAttribute('position', new THREE.Float32BufferAttribute(places, 3)).setIndex(index);
+  net.computeVertexNormals();
+  net.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((places.length / 3) * 2), 2));
+  b.shape('Meadow grass', net, { tint: b.grass });
+  return (x: number, z: number) => foot + fieldAt(solid, x, z);
+}
+/** Triangles from their corners, one after another. */
+export function sheet(places: readonly number[]) {
+  const shape = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+  shape.computeVertexNormals();
+  return shape.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((places.length / 3) * 2), 2));
+}
 
 /** Rolling ground from side to side with a stream in its lowest part, bridges from brink to brink, and paths down through it. */
 export function dale(b: Builder, half: number, run: Run, bottom: number, gaps: Record<-1 | 1, [number, number][]>) {
@@ -235,21 +262,7 @@ export function dale(b: Builder, half: number, run: Run, bottom: number, gaps: R
     }
     if (!isSteep) break;
   }
-  const solid: Solid = { x0: -half, x1: half, z0, z1, y0: foot, y1: foot + Math.max(...heights), field: { across, along, heights } };
-  b.solids.push(solid);
-  const groundAt = (x: number, z: number) => foot + fieldAt(solid, x, z);
-  const net = new THREE.BufferGeometry();
-  const places: number[] = [];
-  for (let j = 0; j <= along; j++) for (let i = 0; i <= across; i++) places.push(-half + (i / across) * 2 * half, foot + heights[j * (across + 1) + i], z0 + (j / along) * long);
-  const index: number[] = [];
-  for (let j = 0; j < along; j++) for (let i = 0; i < across; i++) {
-    const [p, q, r, s] = [j * (across + 1) + i, j * (across + 1) + i + 1, (j + 1) * (across + 1) + i, (j + 1) * (across + 1) + i + 1];
-    index.push(p, r, s, p, s, q);
-  }
-  net.setAttribute('position', new THREE.Float32BufferAttribute(places, 3)).setIndex(index);
-  net.computeVertexNormals();
-  net.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((places.length / 3) * 2), 2));
-  b.shape('Meadow grass', net, { tint: b.grass });
+  const groundAt = layField(b, half, run, foot, across, along, heights);
   for (const side of [-1, 1] as const) {
     const x = side * half;
     const edge = Array.from({ length: along + 1 }, (_, j) => { const z = z0 + (j / along) * long; return [z, groundAt(x, z) - 0.02] as const; });

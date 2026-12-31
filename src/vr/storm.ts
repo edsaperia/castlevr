@@ -194,7 +194,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     bolts--;
     aim(hand);
     const hit = strikes(from.clone().multiplyScalar(METRES_PER_UNIT), pointing);
-    const struck = strike(from, pointing, metres(hit?.far ?? 140));
+    const struck = strike(from, pointing, metres(hit?.far ?? 230));
     shot = {
       hand, age: 0, hasGhost: false,
       at: struck ?? from.clone().addScaledVector(pointing, metres(hit?.far ?? 90)),
