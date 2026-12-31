@@ -22,7 +22,20 @@ describe('the name of a spot', () => {
   it('tells which generation of bridges it is from', () => {
     const spot = { seed: 7, width: 108, far: 420, x: 0, up: 0, turn: 0 };
     expect(spotOf(nameOf(spot)!)!.generation).toBe(GENERATION);
-    for (let back = 1; back < Math.min(8, GENERATION + 1); back++) expect(spotOf(nameOf(spot, GENERATION - back)!)!.generation).toBe(GENERATION - back);
+    for (let back = 1; back < Math.min(8, GENERATION + 1); back++) expect(spotOf(nameOf(spot, undefined, GENERATION - back)!)!.generation).toBe(GENERATION - back);
+  });
+  it('has one more word for how smoothly it went', () => {
+    for (const far of [420, 5000]) for (const rate of [0, 30, 71.6, 90, 200]) for (const sharpness of [0.65, 0.85, 1]) for (const isJerky of [true, false]) {
+      const spot = { seed: 7, width: 108, far, x: 0, up: 0, turn: 0 };
+      const [place, whole] = [nameOf(spot)!, nameOf(spot, { rate, sharpness, isJerky })!];
+      expect(whole.startsWith(`${place} `)).toBe(true);
+      const { going, ...at } = spotOf(whole)!;
+      expect(at.far).toBe(far);
+      expect(going!.rate).toBe(Math.min(127, Math.round(rate)));
+      expect(going!.sharpness).toBeCloseTo(sharpness);
+      expect(going!.isJerky).toBe(isJerky);
+    }
+    expect(spotOf(nameOf({ seed: 7, width: 108, far: 420, x: 0, up: 0, turn: 0 })!)!.going).toBeUndefined();
   });
   it('can be read from the first letters, and is nothing for what is no name', () => {
     const name = nameOf({ seed: 7, width: 108, far: 420, x: 12, up: 6, turn: 0 })!;

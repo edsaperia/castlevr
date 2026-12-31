@@ -31,7 +31,8 @@ churches, courts, copses and towers, joined on up to four levels by stairs, gall
 several ways through. Each is held by two mech factions, whose banners hang on it, half of the one's camouflage and half of the other's, and beyond it the mechs get bigger. Mind the gaps in the parapet:
 whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
 It also shows three words, such as `enrich age elbow`: they are the name of the spot where you stand, with the bridge and the way you face, and
-`https://edsaperia.github.io/castlevr/?spot=enrich-age-elbow` starts there. The first four letters of each word are enough. Beyond a kilometre there are four words. They also hold `GENERATION` of `settings.ts`, which goes up by one
+`https://edsaperia.github.io/castlevr/?spot=enrich-age-elbow` starts there. The first four letters of each word are enough. Beyond a kilometre it takes four words.
+One more word after them says how smoothly it went: the frame rate, the sharpness, and whether there was a jerk. They also hold `GENERATION` of `settings.ts`, which goes up by one
 whenever the same seed no longer makes the same bridge.
 
 With each castle a new land begins, to the next castle's gate. The seasons follow each other, with their own leaves, grass and flowers, and snow lying

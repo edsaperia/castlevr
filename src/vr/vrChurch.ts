@@ -80,6 +80,8 @@ const SKY_EVERY = 1 / 20;
 const SKY_AWAY = 1 / 6;
 /** And from one time that the bridge's shadows are thrown to the next: it is a great deal of work at once. */
 const SHADOWS_AWAY = 1.2;
+/** A picture that takes so many times as long as the others is felt as a jerk. */
+const JERK = 2.5;
 const BY_CHURCH = 12;
 /** What pulls down whoever steps off the bridge, in metres and seconds: less than in life, so that it is gentle. */
 const FALL = { pull: 6, most: 12 };
@@ -408,7 +410,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     if (isPaused && took.length) {
       const rate = took.length / took.reduce((sum, one) => sum + one, 0);
       camera.getWorldDirection(ahead);
-      pausedAt = (isOnBridge && !trip && nameOf({ seed: bridge.seed(), width: bridge.width(), far: START - place.z, x: place.x, up: place.y - bridge.baseAt(bridge.numberAt(place)), turn: Math.atan2(-ahead.x, -ahead.z) })) || '';
+      pausedAt = (isOnBridge && !trip && nameOf({ seed: bridge.seed(), width: bridge.width(), far: START - place.z, x: place.x, up: place.y - bridge.baseAt(bridge.numberAt(place)), turn: Math.atan2(-ahead.x, -ahead.z) }, { rate, sharpness: sharpness.scale(), isJerky: Math.max(...took) > JERK * [...took].sort((a, b) => a - b)[took.length >> 1] })) || '';
       const [i, j] = [place.x, place.z].map((v) => Math.round(v / CELL));
       const where = isOnBridge ? `section ${bridge.numberAt(place)}, seed ${bridge.seed()}` : `${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j}`;
       paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second${sharpness.scale() < 1 ? ` at ${Math.round(sharpness.scale() * 100)}% sharpness` : ''} (${where})`;
