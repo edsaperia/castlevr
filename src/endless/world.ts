@@ -77,10 +77,10 @@ export function createBridgeWorld(seed = 1) {
       const [castle, isInside] = [stretchOf(seed, here), castlePart(seed, here) !== undefined];
       const postsOf = (of: number, isRear: boolean) => [...standing.values()].flatMap(({ made, spots: own }) => made.posts.filter((one) => one.castle === of && one.isRear === isRear).map(({ spot, isBalcony }) => ({ spot: own[spot], isBalcony, isRear })));
       const hallsOf = (of: number) => [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === of ? made.halls.map((k) => own[k]) : []));
-      const holds: Hold[] = [{ castle: castle + 1, halls: hallsOf(castle + 1), parts: layoutOf(seed).stretch(castle + 1).parts, posts: postsOf(castle + 1, false), isInside: false }];
+      const holds: Hold[] = [{ castle: castle + 1, halls: hallsOf(castle + 1), posts: postsOf(castle + 1, false), isInside: false }];
       // Whoever still holds the castle that the player is in, or has left.
-      if (castle && isInside) holds.unshift({ castle, halls: hallsOf(castle), parts: layoutOf(seed).stretch(castle).parts, isInside, posts: [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.upstairs.map((k) => ({ spot: own[k], isBalcony: false, isRear: false })) : [])) });
-      else if (castle) holds.unshift({ castle, halls: [], parts: layoutOf(seed).stretch(castle).parts, isInside, posts: postsOf(castle, true) });
+      if (castle && isInside) holds.unshift({ castle, halls: hallsOf(castle), isInside, posts: [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.upstairs.map((k) => ({ spot: own[k], isBalcony: false, isRear: false })) : [])) });
+      else if (castle) holds.unshift({ castle, halls: [], isInside, posts: postsOf(castle, true) });
       // Inside, they come from the rooms ahead, for as long as there are any.
       const gates = isInside ? [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle ? made.inside.map((k) => own[k]).filter((k) => spots[k].z < player.z - WITHIN) : [])) : [...standing.values()].flatMap(({ made, spots: own }) => (stretchOf(seed, made.number) === castle + 1 ? made.gates.map((k) => own[k]) : []));
       return { gates, isInside, castle, end: isInside ? startOf(seed, here - castlePart(seed, here)! + layoutOf(seed).stretch(castle).parts) : player.z, holds };
@@ -143,7 +143,7 @@ export function createBridgeWorld(seed = 1) {
     world,
     walkOff: walking.walkOff,
     /** How high the highest thing here goes, or far down if there is none. */
-    topAt: (x: number, z: number) => Math.max(-1e3, ...walking.topsAt(x, z)),
+    topAt: (x: number, z: number) => Math.max(-1e3, ...walking.topsAt(x, z, true)),
     standing: standing as ReadonlyMap<number, Standing>,
     /** Puts a section where it belongs. */
     add(made: Made) { const work = adding(made); while (!work.next().done); },

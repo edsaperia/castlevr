@@ -15,12 +15,12 @@ import { stoneOf } from '../materials/houseStone';
 import type { Rgb } from '../maze/plan';
 import { landOf } from './lands';
 import { basin, bed, isle, KINDS, LEAST, rotundaAt, statue, type Kind } from './places';
-import { castle, planCastle, wingsOf } from './castle';
+import { castleOf, raise, wingsOf } from './raise';
 import { dale, heightOn, runOf, sideParapet, spill, steps, viaduct, wing, WING, wingEnds, type Run, type Wing } from './ground';
 import { FACTIONS, factionsOf } from './factions';
 import { BANNERS, type Spot2 } from './pictures';
 import { flight } from './pieces';
-import { layoutOf, partOf, RISE, stepOf, type Side } from './layout';
+import { layoutOf, partOf, RISE, setWidth, type Side } from './layout';
 import { wild } from './wild';
 
 export interface Order {
@@ -28,6 +28,8 @@ export interface Order {
   /** Which it is, from 0. */
   number: number;
   width: number;
+  /** How wide the bridge is by and large. */
+  bridge: number;
   /** The widths of the sections before and after it: 0 for none. */
   before: number;
   after: number;
@@ -66,8 +68,7 @@ function cut(b: Builder, area: Area, paths: Area[]): Area[] {
 }
 
 /** The arches that carry it, down into the clouds, under a strip of it from `x0` to `x1`. */
-function body(b: Builder, x0: number, x1: number, top: number) {
-  const { long } = b;
+function body(b: Builder, x0: number, x1: number, top: number, start = 0, long = b.long) {
   const many = Math.max(1, Math.round(long / 36));
   const [half, crown] = [long / many / 2, top - 2.5];
   const PIER = 3.2;
@@ -84,9 +85,9 @@ function body(b: Builder, x0: number, x1: number, top: number) {
   }
   points.push([-long + PIER, DOWN], [-long, DOWN], [-long, top]);
   // Drawn as z against y, and then turned to go across.
-  const shape = slab(points.map(([z, y]) => new THREE.Vector2(-z, y)).reverse(), x1 - x0).rotateY(Math.PI / 2).translate(x0, 0, 0);
+  const shape = slab(points.map(([z, y]) => new THREE.Vector2(-z, y)).reverse(), x1 - x0).rotateY(Math.PI / 2).translate(x0, 0, start);
   b.shape('Rubble wall', shape, { shadow: false });
-  for (const side of [x0 - 0.25, x1 + 0.25]) b.shape('Carved stone', box(0.7, 0.6, long, side, top + 0.2, -long / 2), { shadow: false });
+  for (const side of [x0 - 0.25, x1 + 0.25]) b.shape('Carved stone', box(0.7, 0.6, long, side, top + 0.2, start - long / 2), { shadow: false });
 }
 
 /** Fills an area with places, and paths between them. */
@@ -471,27 +472,33 @@ function pavement(b: Builder, half: number, { z0, z1 }: Pick<Area, 'z0' | 'z1'>,
   }
 }
 
-export function buildSection({ seed, number, width, before, after }: Order, spanOf: (name: MaterialName) => number): Section {
+export function buildSection({ seed, number, width, bridge, before, after }: Order, spanOf: (name: MaterialName) => number): Section {
+  setWidth(bridge);
   const rng = createRng(deriveSeed(seed, `section ${number}`));
-  const { stretch, castle: part, parts, side, theme, long: whole, climb } = partOf(seed, number);
+  const { stretch, castle: part, side, theme, long: whole, climb } = partOf(seed, number);
   const grounds = landOf(seed, stretch);
   const b = new Builder(rng, stoneOf(grounds.house).carved.light.map((v) => v / 255) as unknown as Rgb, spanOf, grounds.season, whole);
   const half = width / 2;
   const gaps: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] };
   // A castle goes on over the borders within it.
   const isByCastle = (other: number) => other < 0 || partOf(seed, other).castle !== undefined;
-  if (theme !== 'wild' && !part) pavement(b, half, { z0: -PATH, z1: 0 }, theme !== 'land' || isByCastle(number - 1));
+  if (theme !== 'wild' && theme !== 'castle') pavement(b, half, { z0: -PATH, z1: 0 }, theme !== 'land' || isByCastle(number - 1));
   b.lift = climb;
-  if (theme !== 'wild' && (part === undefined || part === parts - 1)) pavement(b, half, { z0: -whole, z1: -whole + PATH }, theme !== 'land' || isByCastle(number + 1));
+  if (theme !== 'wild' && theme !== 'castle') pavement(b, half, { z0: -whole, z1: -whole + PATH }, theme !== 'land' || isByCastle(number + 1));
   b.lift = 0;
-  const planOf = (of: number) => planCastle(createRng(deriveSeed(seed, `castle ${of}`)), width, stepOf(seed, of), layoutOf(seed).stretch(of).parts);
+  const wings = (of: number, end: 0 | 1) => { const { first } = layoutOf(seed).stretch(of); return of ? wingsOf(castleOf(seed, of, width), partOf(seed, first).long, end) : []; };
   let beside: Solid[] = [];
   let low = 0;
   if (part !== undefined) {
-    const made = castle(b, width, deriveSeed(seed, `castle ${stretch}`), part, factionsOf(seed, number).map((one) => BANNERS[FACTIONS.indexOf(one)]) as unknown as readonly [Spot2, Spot2], stepOf(seed, stretch), parts);
+    const made = raise(b, seed, stretch, width, factionsOf(seed, number).map((one) => BANNERS[FACTIONS.indexOf(one)]) as unknown as readonly [Spot2, Spot2]);
     beside = made.beside;
     low = made.deep + THICK;
-    body(b, -half, half, made.deep);
+    if (!made.gap) body(b, -half, half, made.deep);
+    else {
+      const [z1, z0] = made.gap;
+      body(b, -half, half, made.deep, 0, -z1);
+      body(b, -half, half, made.deep, z0, whole + z0);
+    }
   } else if (theme === 'spans') {
     spans(b, width);
     for (const side of [-1, 1]) for (const [from, to] of [[0, -PATH], [-whole + PATH, -whole]]) b.parapet(side * (half - PARAPET.thick / 2), from, side * (half - PARAPET.thick / 2), to);
@@ -508,8 +515,8 @@ export function buildSection({ seed, number, width, before, after }: Order, span
     low = bottom + THICK;
     body(b, -half, half, bottom);
   } else {
-    const near = side === 'after' || side === 'both' ? wingsOf(planOf(stretch), width, 1) : [];
-    const far = side === 'before' || side === 'both' ? wingsOf(planOf(stretch + 1), width, 0) : [];
+    const near = side === 'after' || side === 'both' ? wings(stretch, 1) : [];
+    const far = side === 'before' || side === 'both' ? wings(stretch + 1, 0) : [];
     const bottom = land(b, width, climb, side, [near, far], beside);
     low = bottom + THICK;
     body(b, -half, half, bottom);

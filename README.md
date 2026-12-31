@@ -26,9 +26,9 @@ A day and a night pass in six minutes.
 
 A bridge on arches over an endless sea of clouds, that goes on for as long as you do: gardens, copses, hedge mazes, cloisters, rotundas,
 ruins, ponds, lakes that spill over the sides, and narrow bridges over nothing. It is made from a seed as you walk. Clouds and mechs come
-only from the front, so keep moving. Castles fill the bridge from side to side for 72 to 288 m, and the gaps between them go from 30 m, where their upper floors are joined, to 300 m. Each is planned anew: halls,
-churches, courts, copses and towers, joined on up to four levels by stairs, galleries and doors, some with sunken floors, and always with
-several ways through. Each is held by two mech factions, whose banners hang on it, half of the one's camouflage and half of the other's, and beyond it the mechs get bigger. Mind the gaps in the parapet:
+only from the front, so keep moving. Castles fill the bridge from side to side for 93 to 150 m, and the gaps between them go from 30 m, where their upper floors are joined, to 300 m. Each is made by the original generator, that of [castle](https://github.com/edsaperia/castle), from settings
+of its own: great halls, eight-sided towers, courts with gardens, galleries, spiral stairs, cloisters, wall walks, now and then a river with a mill or a gorge under it. Of several plans
+it takes the one that is least like the castles before it, and there are always several ways through. Each is held by two mech factions, whose banners hang on it, half of the one's camouflage and half of the other's, and beyond it the mechs get bigger. Mind the gaps in the parapet:
 whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
 It also shows three words, such as `enrich age elbow`: they are the name of the spot where you stand, with the bridge and the way you face, and
 `https://edsaperia.github.io/castlevr/?spot=enrich-age-elbow` starts there. The first four letters of each word are enough. Beyond a kilometre it takes four words.
@@ -38,7 +38,7 @@ whenever the same seed no longer makes the same bridge.
 With each castle a new land begins, to the next castle's gate. The seasons follow each other, with their own leaves, grass and flowers, and snow lying
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.
 Its factions fight in their own ways too: snipers with one long shot over 200 m, short-ranged ones that dash and leap at you, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
-They defend their castle: some come out of its gates towards you, and others stand on its balconies and walkways and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
+They defend their castle: some come out of its gates towards you, and others stand on its roofs, balconies and walls and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
 In its halls, courts and cellars stand factories that keep making more, each up to the size that finds its way out from there. Three bolts destroy one; those left working send mechs after you until you are at the next castle.
 
 The longer gaps have wild country in them: woods of crooked trees, rocks, bushes and tall grass, on ground that is never the same twice, with hills, valleys,
@@ -47,8 +47,8 @@ cliffs, giant steps, or ways side by side at different heights, and streams that
 Elsewhere the ground goes up and down too: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
 several levels, some are left a storey higher or lower than they are entered, and from their upper floors covered wings lead out over the gardens.
 
-The pause also sets its width, from 36 to 108 m; it is 108 m to begin with. For any other from 24 to 120 m, or to see the same bridge again, open
-`https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
+The pause also sets its width, from 84 to 120 m in steps of 12; it is 108 m to begin with. To see the same bridge again, open
+`https://edsaperia.github.io/castlevr/?bridge&width=96&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
 
 What comes next is in [BACKLOG.md](BACKLOG.md).
 
@@ -67,8 +67,9 @@ draws it.
 
 `src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
 castles are, how long they are and how many sections stand at once. `layout.ts` says where each castle and gap is and how high each section starts and ends, `section.ts` makes a section from its number and the seed, `layers.ts` keeps surfaces in the same place from flickering through each other, `make.ts` and `worker.ts` do that on another thread,
-`builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, and `castle.ts` plans and builds the castles. `props.ts` and
-`pictures.ts` bring in the original generator's furniture, stained glass and banners.
+`builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, `keep.ts` has the original generator plan a castle and says what of it is solid, and `raise.ts` builds it.
+`pictures.ts` brings in the original's stained glass and banners.
+`src/original/castle.js` is that generator, brought by `node tools/original/bring.mjs <checkout of castle>`: change it there, not here.
 `world.ts` has them walked on, `lands.ts` says which season, weather and house a land has, `factions.ts` whose it is and how they fight
 (what that can be is `Ways` in `src/vr/foes.ts`), `ground.ts` makes stairs, valleys, high walks and wings, `terrain.ts` the lie of the land in wild country and `wild.ts` what is on it, `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
 

@@ -1,3 +1,4 @@
+import { setWidth } from '../src/endless/layout';
 import { makeSection, type Made } from '../src/endless/make';
 import { widthOf } from '../src/endless/world';
 import type { Spot } from '../src/maze/walking';
@@ -5,10 +6,11 @@ import type { Spot } from '../src/maze/walking';
 const made = new Map<string, Made>();
 /** A run of sections, each made as the game makes it. */
 export function sections(seed: number, width: number, from: number, many: number): Made[] {
+  setWidth(width);
   return Array.from({ length: many }, (_, k) => {
     const number = from + k;
     const key = [seed, width, number].join();
-    if (!made.has(key)) made.set(key, makeSection({ seed, number, width: widthOf(seed, number, width), before: number ? widthOf(seed, number - 1, width) : 0, after: widthOf(seed, number + 1, width) }, {}));
+    if (!made.has(key)) made.set(key, makeSection({ seed, number, bridge: width, width: widthOf(seed, number, width), before: number ? widthOf(seed, number - 1, width) : 0, after: widthOf(seed, number + 1, width) }, {}));
     return made.get(key)!;
   });
 }

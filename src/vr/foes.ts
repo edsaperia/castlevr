@@ -191,8 +191,8 @@ const BALCONY = 1.5;
 const GIANTS = { least: 2, from: 25, to: 110 };
 /** Those who guard a castle: how near the player is when they take their posts, how far they shoot at least, and how fast they climb up. */
 const GUARDS = { from: 9, shoots: 100, unseen: 20, climbs: 2.2 };
-/** How many guard a castle: those that are left when the player has gone by shoot after them. For each section that it is longer than two there is one more, and of a faction that comes in numbers there are more. */
-const GARRISON = { usual: 4, many: 6 };
+/** How many guard a castle: those that are left when the player has gone by shoot after them. Of a faction that comes in numbers there are more. */
+const GARRISON = { usual: 5, many: 7 };
 /** Out of its gates they come from as far as this, in steps, and as patrols from so far, where there is no gate near. */
 const SORTIES = [5, 160] as const;
 const PATROLS = [16, 80] as const;
@@ -319,10 +319,10 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       }
     }
     // The guards of a castle keep to it, on its walls or on its upper floors.
-    for (const { castle, parts, posts, isInside } of defence?.holds ?? []) {
+    for (const { castle, posts, isInside } of defence?.holds ?? []) {
       if (!posts.length) continue;
       const own = waysOf(world.spots[pick(posts).spot], which);
-      if (!garrison.has(castle)) garrison.set(castle, (own.most > 4 ? GARRISON.many : GARRISON.usual) + parts - 2);
+      if (!garrison.has(castle)) garrison.set(castle, own.most > 4 ? GARRISON.many : GARRISON.usual);
       const about = foes.filter((one) => one.state === 'walking' && one.castle === castle).length;
       if (about >= Math.min(guardsOf(castle), Math.ceil(own.most / 2) + (isInside ? 1 : 0))) continue;
       const body = oneOf(own);

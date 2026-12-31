@@ -176,6 +176,10 @@ export class Builder {
   }
   /** Stained glass. */
   pane(shape: THREE.BufferGeometry, picture: Spot2) { this.glass.push(this.picture(shape, picture).scale(metres(1), metres(1), metres(1))); }
+  /** The same on a wall that slants, about its middle: `turn` is from +x towards -z. */
+  slantPane(x: number, y: number, z: number, turn: number, wide: number, high: number, picture: Spot2) {
+    this.glass.push(this.picture(new THREE.PlaneGeometry(wide, high), picture).rotateY(turn).translate(x, y, z).scale(metres(1), metres(1), metres(1)));
+  }
   /** A banner of two halves, each with a picture of its own, which hangs from `y` down on a wall that faces `turn`, from +z towards +x. */
   banner(x: number, y: number, z: number, turn: number, width: number, height: number, pictures: readonly [Spot2, Spot2], sky: number) {
     const whole = new THREE.PlaneGeometry(1, 1, 8, 8);

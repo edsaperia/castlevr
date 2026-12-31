@@ -1,0 +1,74 @@
+// Brings the castle generator from a checkout of github.com/edsaperia/castle: `node tools/original/bring.mjs <checkout>`.
+// Only what makes a castle's plan and its stone comes along, in one file. How the page over there draws it, its heists and
+// its games stay there.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const from = resolve(process.argv[2] ?? '../castle', 'src');
+/** The features of a castle that have a part here, in the order they are made. */
+const FEATURES = ['stairs', 'bridgePiers', 'greatArches', 'corbelledTowers', 'overChannel', 'wideHalls', 'walkways', 'entrances', 'lamps', 'lightWells', 'buttresses', 'machines'];
+const MACHINES = ['mill'];
+/** What the rest reads of a feature that is not here. */
+const NOTHING = { sleepers: '{ asleep: [], pieces: [] }', doors: '{ crossed: [], pieces: [] }', railings: '{ pieces: [], models: [] }' };
+const NOBODY = Object.entries(NOTHING).map(([name, made]) => `{ name: '${name}', make: () => (${made}) }`).join(', ');
+/** Parts of a feature that are for the page. */
+const LEFT = new Set(['view', 'land', 'paint', 'picture', 'props', 'solids']);
+
+const lists = {
+  name: 'only what is needed',
+  enforce: 'pre',
+  load(id) {
+    const [path] = id.split('?');
+    if (path.endsWith('/castle/features.ts')) {
+      return readFileSync(path, 'utf8')
+        .replace(/^import \{ (\w+) \} from '\.\/features\/\w+';\n/gm, (line, name) => (FEATURES.includes(name) ? line : ''))
+        .replace(/(export const FEATURES[^=]*= \[)[^\]]*\]/, (_, start) => `${start}${[NOBODY, ...FEATURES].join(', ')}]`);
+    }
+    if (path.endsWith('/castle/dressCastle.ts')) {
+      const code = readFileSync(path, 'utf8');
+      if (!GATES[0].test(code)) throw new Error('The light through the gates is made some other way now.');
+      if (!BOARDS[0].test(code)) throw new Error('Doors that lead nowhere are made some other way now.');
+      return code.replace(...GATES).replace(...BOARDS);
+    }
+    if (path.endsWith('/castle/machines/makers.ts')) {
+      return readFileSync(path, 'utf8')
+        .replace(/^import \{ (\w+) \} from '\.\/\w+';\n/gm, (line, name) => (MACHINES.includes(name) ? line : ''))
+        .replace(/(export const MAKERS[^=]*= \[)[^\]]*\]/, (_, start) => `${start}${MACHINES.join(', ')}]`);
+    }
+    return undefined;
+  },
+};
+/** Castles over there have gates on their lowest storey alone. */
+const GATES = [/for \(const \{ cell \} of this\.plan\.gates\) \{([\s\S]*?)isGate\(1, side\)\)!?;([\s\S]*?)at\(1, cell\)([\s\S]*?)gateSide, 0, 1\.7/, 'for (const { cell, floor } of this.plan.gates) {$1isGate(floor, side))!;$2at(floor, cell)$3gateSide, (floor - 1) * FLOOR, (floor - 1) * FLOOR + 1.7'];
+/** What is behind the planks of doors that lead nowhere, which are not here: it is boarded up itself. */
+const BOARDS = [/(blindBack\(maker: [\s\S]*?panel\(maker, )'Wrought iron'/, "$1'Rough timber'"];
+const parts = {
+  name: 'no views',
+  transform(code, id) {
+    if (!id.includes('/castle/features/')) return undefined;
+    const cuts = [];
+    for (const one of this.parse(code).body) {
+      for (const { init } of (one.declaration?.declarations ?? one.declarations ?? [])) {
+        if (init?.type !== 'CallExpression' || init.callee.name !== 'feature') continue;
+        const { properties } = init.arguments[0];
+        properties.forEach((own, k) => { if (LEFT.has(own.key?.name)) cuts.push([own.start, properties[k + 1]?.start ?? own.end]); });
+      }
+    }
+    return cuts.reverse().reduce((text, [start, end]) => text.slice(0, start) + text.slice(end), code);
+  },
+};
+const { output } = (await build({
+  configFile: false, logLevel: 'warn', root: here, plugins: [lists, parts],
+  resolve: { alias: { '@castle': from } },
+  build: {
+    write: false, minify: false, target: 'es2022',
+    lib: { entry: resolve(here, 'entry.js'), formats: ['es'] },
+    rollupOptions: { external: [/^three/], treeshake: { moduleSideEffects: false } },
+  },
+}))[0];
+const text = `// Made by \`tools/original/bring.mjs\` from github.com/edsaperia/castle: change it there, not here.\n${output[0].code}`;
+writeFileSync(resolve(here, '../../src/original/castle.js'), text);
+console.log(`${text.split('\n').length} lines, ${Math.round(text.length / 1024)} kB`);

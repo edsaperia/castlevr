@@ -17,7 +17,7 @@ import { createHouseSets, HOUSE_STONED } from './houseSets';
 import { landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
 import { layerOf } from './layers';
-import { boundsOf, castlePart, numberAt, partOf, START, startOf, stretchOf } from './layout';
+import { boundsOf, castlePart, numberAt, partOf, setWidth, START, startOf, stretchOf } from './layout';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
 import { AHEAD, BEHIND, fitWidth } from './settings';
@@ -131,7 +131,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       };
     }
     asked = number;
-    const order: Order = { seed, number, width: settledWidth(number), before: number ? settledWidth(number - 1) : 0, after: settledWidth(number + 1) };
+    const order: Order = { seed, number, bridge: width, width: settledWidth(number), before: number ? settledWidth(number - 1) : 0, after: settledWidth(number + 1) };
     worker.postMessage({ order, spans, run });
   }
   const geometryOf = ({ attributes, index }: Lot) => {
@@ -273,6 +273,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         farthest = 0;
       }
       if (options.width !== undefined) width = fitWidth(options.width);
+      setWidth(width);
       from = options.number ?? 0;
       run++;
       asked = undefined;
@@ -322,8 +323,9 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         setSnow(metres(startOf(seed, past)), metres(startOf(seed, first)));
       }
       farthest = Math.max(farthest, Math.round(START - eye.z));
-      sea.position.x = metres(eye.x);
-      sea.position.z = metres(eye.z);
+      // Not with its middle right under the eye: some graphics chips draw it over everything then, for whoever looks quite level.
+      sea.position.x = metres(eye.x) + 1.7;
+      sea.position.z = metres(eye.z) + 2.9;
       // Its pattern is the same again after so far, and small numbers are kept.
       (sea.material.uniforms.moved.value as THREE.Vector2).set(sea.position.x, sea.position.z);
       let room = SLICE;

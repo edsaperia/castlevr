@@ -2,7 +2,7 @@
 // high each section is. Each castle's gate has a level of its own, some castles leave by a storey higher or lower than one came in, and
 // the land between two of them climbs or falls from the one to the other. In metres; the bridge goes on towards -z.
 import { deriveSeed, hash01 } from '../materials/noise';
-import { CASTLE, GAPS, LENGTH } from './settings';
+import { CASTLE, GAPS, LENGTH, WIDTH } from './settings';
 
 /** Where it starts: far from the castle, and on the walkers' net. */
 export const START = -900;
@@ -31,11 +31,17 @@ export interface Part {
   base: number;
   climb: number;
 }
-interface Stretch { /** How many sections of it are its castle. */ parts: number; first: number; past: number; step: -1 | 0 | 1; gap: number }
+/** How broad and long the cells of a castle are: four steps of the walkers' net. */
+export const CELL = 6;
+/** How many of them a castle has from side to side and along the bridge, and whether it has eight sides. */
+export interface Shape { isRound: boolean; across: number; along: number }
+/** The open ground before a castle's gates and behind it. */
+export const FORE = 6;
+interface Stretch { /** How many sections of it are its castle: one, but for the first land. */ parts: number; shape: Shape; first: number; past: number; step: -1 | 0 | 1; gap: number }
 
 const inSixes = (value: number) => Math.round(value / 6) * 6;
 
-function createLayout(seed: number) {
+function createLayout(seed: number, width: number) {
   const draw = (name: string, k: number) => hash01(deriveSeed(seed, name) % 100003, k);
   const pick = <T>(list: readonly T[], one: number) => list[Math.min(list.length - 1, Math.floor(one * list.length))];
   const parts: Part[] = [];
@@ -65,11 +71,15 @@ function createLayout(seed: number) {
     const wanted = !stretch ? 0 : one < 0.36 ? 1 : one < 0.72 ? -1 : 0;
     // The next gate is on the same level across a court, and so has to be on one that a gate may be at.
     const step = gap < 60 && !GATES.some((level) => level === gate + wanted * RISE) ? 0 : wanted;
-    const long = draw('castle', stretch);
-    const many = !stretch ? 0 : stretch === 1 ? 2 : 1 + CASTLE.lengths.findIndex((share) => long < share);
+    const many = stretch ? 1 : 0;
+    // Its towers reach a little further than its cells.
+    const across = 2 * Math.round((width - 11) / CELL / 2);
+    const isRound = across >= 14 && draw('outline', stretch) < CASTLE.round;
+    const along = isRound ? across : Math.max(12, across + pick(CASTLE.lengths, draw('castle', stretch)));
+    const long = along * CELL + 9 + 2 * FORE;
     for (let k = 0; k < many; k++) {
-      parts.push({ number: parts.length, stretch, castle: k, parts: many, theme: 'castle', far, long: LENGTH, base: gate, climb: k === many - 1 ? step * RISE : 0 });
-      far += LENGTH;
+      parts.push({ number: parts.length, stretch, castle: k, parts: many, theme: 'castle', far, long, base: gate, climb: k === many - 1 ? step * RISE : 0 });
+      far += long;
     }
     const left = gate + step * RISE;
     // Two castles near each other are on a level, for their upper floors to be joined; and nowhere is it steeper than there is room for.
@@ -96,7 +106,7 @@ function createLayout(seed: number) {
       parts.push({ number: parts.length, stretch, parts: many, side: isFirst && isLast ? 'both' : isFirst ? 'after' : isLast ? 'before' : undefined, theme: themes[k], far, long, base, climb: levelAt(up) - base });
       far += long;
     });
-    stretches.push({ parts: many, first, past: parts.length, step, gap });
+    stretches.push({ parts: many, shape: { isRound, across, along }, first, past: parts.length, step, gap });
     gate = next;
   }
   return {
@@ -112,9 +122,12 @@ function createLayout(seed: number) {
     },
   };
 }
-let known: { seed: number; layout: ReturnType<typeof createLayout> } | undefined;
+let known: { seed: number; width: number; layout: ReturnType<typeof createLayout> } | undefined;
+/** How wide the bridge is: its castles are as long as that has them be. */
+let wide: number = WIDTH.usual;
+export const setWidth = (width: number) => { wide = width; };
 export function layoutOf(seed: number) {
-  if (known?.seed !== seed) known = { seed, layout: createLayout(seed) };
+  if (known?.seed !== seed || known.width !== wide) known = { seed, width: wide, layout: createLayout(seed, wide) };
   return known.layout;
 }
 
@@ -123,7 +136,5 @@ export const startOf = (seed: number, number: number): number => START - partOf(
 export const numberAt = (seed: number, z: number): number => layoutOf(seed).at(START - z);
 export const stretchOf = (seed: number, number: number): number => partOf(seed, number).stretch;
 export const castlePart = (seed: number, number: number): number | undefined => partOf(seed, number).castle;
-/** The storeys from a castle's gate up to where one leaves it. */
-export const stepOf = (seed: number, stretch: number) => layoutOf(seed).stretch(stretch).step;
 /** The first section of a land, and the first that is no more of it. */
 export const boundsOf = (seed: number, stretch: number): readonly [number, number] => { const { first, past } = layoutOf(seed).stretch(stretch); return [first, past]; };

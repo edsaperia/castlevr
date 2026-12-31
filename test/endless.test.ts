@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeSection } from '../src/endless/make';
 import { FACTIONS, factionsOf } from '../src/endless/factions';
-import { boundsOf, castlePart, layoutOf, numberAt, partOf, startOf, stretchOf } from '../src/endless/layout';
+import { boundsOf, castlePart, layoutOf, numberAt, partOf, setWidth, startOf, stretchOf } from '../src/endless/layout';
 import { fitWidth, GAPS, WIDTH } from '../src/endless/settings';
 import { createBridgeWorld } from '../src/endless/world';
 import { MATERIAL_NAMES } from '../src/materials/library';
@@ -13,7 +13,7 @@ import { sections } from './endlessSections';
 
 describe('the endless bridge', () => {
   it('is the same again from the same seed', () => {
-    const order = { seed: 5, number: 3, width: 60, before: 60, after: 60 };
+    const order = { seed: 5, bridge: 84, number: 2, width: 84, before: 84, after: 84 };
     const [a, b] = [makeSection(order, {}), makeSection(order, {})];
     expect(JSON.stringify(b.solids)).toBe(JSON.stringify(a.solids));
     expect(b.treasures).toEqual(a.treasures);
@@ -21,8 +21,8 @@ describe('the endless bridge', () => {
     expect(JSON.stringify(makeSection({ ...order, seed: 6 }, {}).solids)).not.toBe(JSON.stringify(a.solids));
   }, 20_000);
   it('can be as narrow or as wide as asked', () => {
-    expect([fitWidth(60), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([60, WIDTH.least, WIDTH.most, WIDTH.usual]);
-    for (const width of [24, 60, 120]) {
+    expect([fitWidth(88), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([84, WIDTH.least, WIDTH.most, WIDTH.usual]);
+    for (const width of [84, 96, 120]) {
       const [one] = sections(2, width, 1, 1);
       const [least, most] = [Math.min(...one.solids.map(({ x0 }) => x0)), Math.max(...one.solids.map(({ x1 }) => x1))];
       // The towers beside its castles' wings lean out a little.
@@ -32,7 +32,7 @@ describe('the endless bridge', () => {
   });
   it('goes on from one section to the next, and forgets those that are gone', () => {
     const { world, add, remove, standing, entryOf, spotBy } = createBridgeWorld();
-    const all = sections(1, 60, 0, 4);
+    const all = sections(1, 84, 0, 4);
     for (const one of all) add.call({ remove }, one);
     const from = entryOf(0);
     const steps = stepsFrom(world.spots, spotBy(from), 0);
@@ -50,7 +50,7 @@ describe('the endless bridge', () => {
   });
   it('can be fallen off, though not through its parapets', () => {
     const { add, remove, walkOff, world, lands, safeBy } = createBridgeWorld();
-    for (const one of sections(1, 60, 0, 6)) add.call({ remove }, one);
+    for (const one of sections(1, 84, 0, 6)) add.call({ remove }, one);
     let [held, fell] = [0, 0];
     for (let z = startOf(1, 0) - 5; z > startOf(1, 6); z -= 1.5) {
       const spot = world.spots.filter((one) => one.size >= 0 && Math.abs(one.z - z) < 0.8 && one.y < 14).sort((a, b) => b.x - a.x)[0];
@@ -67,7 +67,7 @@ describe('the endless bridge', () => {
   });
   it('has clouds and mechs come from the front alone, and small mechs first', () => {
     const { add, remove, world } = createBridgeWorld();
-    for (const one of sections(1, 60, 0, 4)) add.call({ remove }, one);
+    for (const one of sections(1, 84, 0, 4)) add.call({ remove }, one);
     world.tallest = () => 1.4;
     const floor = partOf(1, 1).base;
     const eye = { x: 0, y: floor + 1.6, z: startOf(1, 1) - 3 };
@@ -101,14 +101,14 @@ describe('the endless bridge', () => {
     expect([...gates].sort((a, b) => a - b)).toEqual([-6, 0, 6, 12]);
     expect([...leaves].sort((a, b) => a - b)).toEqual([-6, 0, 6]);
     // Open ground is hardly ever level all through.
-    for (const { spots, number } of sections(1, 60, 0, 6)) if (partOf(1, number).theme === 'land') {
+    for (const { spots, number } of sections(1, 84, 0, 6)) if (partOf(1, number).theme === 'land') {
       const heights = spots.map(({ y }) => y);
       expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(2.5);
     }
   });
   it('has castles that are defended: from up on them, and by mechs that walk out of their gates and never fall from the sky', () => {
     const { add, remove, world } = createBridgeWorld();
-    const all = sections(1, 60, 0, 4);
+    const all = sections(1, 84, 0, 4);
     for (const one of all) add.call({ remove }, one);
     const gate = startOf(1, 2);
     const kinds = [1, 1.25, 1.35].map((tall) => ({ tall, across: 0.7, muzzle: [0.2, 0.6, -0.3], gun: 'shells' as const }));
@@ -135,7 +135,7 @@ describe('the endless bridge', () => {
   });
   it('is made only of materials that the page has', () => {
     const known = new Set<string>([...MATERIAL_NAMES, 'Dyed', 'Flowers', 'Water', 'Glass', 'Cloth']);
-    for (const { lots } of [...sections(1, 60, 0, 4), ...sections(3, 60, 2, 2)]) for (const { name } of lots) expect(known).toContain(name);
+    for (const { lots } of [...sections(1, 84, 0, 4), ...sections(3, 84, 2, 2)]) for (const { name } of lots) expect(known).toContain(name);
   });
   it('gives each stretch a faction, all of them before any comes again', () => {
     const all = FACTIONS.map((_, k) => factionsOf(3, boundsOf(3, k)[0]));
@@ -156,18 +156,19 @@ describe('the endless bridge', () => {
       }
     }
     expect([Math.min(...gaps), Math.max(...gaps)]).toEqual([30, 300]);
-    const long = new Set(Array.from({ length: 40 }, (_, k) => layoutOf(2).stretch(k + 1).parts));
-    expect([...long].sort()).toEqual([1, 2, 3, 4]);
+    setWidth(108);
+    const long = new Set(Array.from({ length: 40 }, (_, k) => { const { isRound, across, along } = layoutOf(2).stretch(k + 1).shape; return `${isRound} ${along - across}`; }));
+    expect([...long].sort()).toEqual(['false -2', 'false 0', 'false 2', 'true 0']);
   });
   it('has the guards who are left upstairs shoot after whoever goes by, and none if they were all destroyed', () => {
     const { add, remove, world } = createBridgeWorld(1);
     const [first] = boundsOf(1, 1);
-    const all = sections(1, 60, first, 4);
+    const all = sections(1, 84, first, 4);
     for (const one of all) add.call({ remove }, one);
     const kinds = [1, 1.25, 1.35, 1, 1.25, 1.35].map((tall) => ({ tall, across: 0.7, muzzle: [0.2, 0.6, -0.3], gun: 'shells' as const }));
     const { foes, pass, guardsOf, breakUp } = createFoes(createRng(3), kinds, world);
-    const end = startOf(1, first + 2);
-    const stand = world.spots.filter(({ z, size, y }) => Math.abs(z - end + 26) < 1 && size >= 0 && y < all[2].base + 5).sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0];
+    const end = startOf(1, first + 1);
+    const stand = world.spots.filter(({ z, size, y }) => Math.abs(z - end + 26) < 1 && size >= 0 && y < all[1].base + 5).sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0];
     const player = { eye: { x: stand.x, y: stand.y + 1.6, z: stand.z }, floor: stand.y, look: { x: 0, y: 0, z: -1 } };
     let shots = 0;
     const run = (seconds: number, isDeadly: boolean) => {

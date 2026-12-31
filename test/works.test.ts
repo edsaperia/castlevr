@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { planCastle, reachOf } from '../src/endless/castle';
 import { boundsOf, layoutOf, startOf } from '../src/endless/layout';
 import { createBridgeWorld } from '../src/endless/world';
 import { stepsFrom } from '../src/maze/walking';
@@ -8,27 +7,11 @@ import { createFoes, WORKS_TAKE } from '../src/vr/foes';
 import { sections } from './endlessSections';
 
 describe('a castle', () => {
-  it('can seldom be crossed on the ground alone, though all of it can be got to, and has no room as wide as itself', () => {
-    let [straight, many] = [0, 0];
-    const width = 108;
-    for (const parts of [1, 2, 3, 4]) for (const step of [-1, 0, 1]) for (let seed = 0; seed < 15; seed++) {
-      const { rooms, edges, across, rows } = planCastle(createRng(seed * 77 + 3), width, step, parts);
-      const all = reachOf(rooms, edges);
-      const ground = reachOf(rooms, edges, (room, level) => level === room.base || !!room.stairs?.isMany);
-      rooms.forEach((room, k) => {
-        for (const level of [room.floor, ...room.galleries, ...room.floors]) expect(all.has(`${k} ${level}`)).toBe(true);
-        expect(room.i1 - room.i0).toBeLessThan(across);
-      });
-      many++;
-      if (rooms.some((room, k) => room.j1 === rows && ground.has(`${k} ${step}`))) straight++;
-    }
-    expect(straight / many).toBeLessThan(0.25);
-  });
   it('sends mechs for as long as its machines work, also after whoever has left it, and none once they are destroyed', () => {
     const { add, remove, world } = createBridgeWorld(1);
     const [first] = boundsOf(1, 1);
     const { parts } = layoutOf(1).stretch(1);
-    for (const one of sections(1, 60, first, parts + 1)) add.call({ remove }, one);
+    for (const one of sections(1, 84, first, parts + 1)) add.call({ remove }, one);
     const works = world.works!();
     expect(works.length).toBeGreaterThan(0);
     // Whatever one makes finds its way out.
@@ -55,7 +38,7 @@ describe('a castle', () => {
       return { came, behind, made };
     };
     const inside = standBy(startOf(1, first) - 20);
-    run(inside, 60);
+    run(inside, 90);
     expect(guardsOf(1)).toBe(0);
     // Its guards are gone, and still they come.
     const more = run(inside, 60);

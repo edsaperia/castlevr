@@ -101,6 +101,23 @@ export class Mason {
     else this.lots.set(key, [laid]);
   }
 
+  /** Throws a shadow for something that is not all there. In metres. */
+  cast(shape: THREE.BufferGeometry): void {
+    const own = (shape.index ? shape.toNonIndexed() : shape).scale(metres(1), metres(1), metres(1));
+    this.casters.push(new THREE.BufferGeometry().setAttribute('position', own.attributes.position));
+  }
+  spanOf(name: MaterialName): number { return this.library.span(name); }
+  /** Takes in a shape that is laid and shaded already, in grid units, with its corners listed for each triangle. */
+  put(room: string, name: MaterialName, shape: THREE.BufferGeometry, castsShadow: boolean, block?: string): void {
+    if (castsShadow) this.casters.push(new THREE.BufferGeometry().setAttribute('position', shape.attributes.position));
+    shape.computeBoundingBox();
+    const { min, max } = shape.boundingBox!;
+    const key = `${room}|${name}|${block ?? [min.x + max.x, min.z + max.z].map((v) => Math.floor(v / 2 / metres(this.block) + 0.25)).join(' ')}`;
+    const lot = this.lots.get(key);
+    if (lot) lot.push(shape);
+    else this.lots.set(key, [shape]);
+  }
+
   /** One simple shape that throws the shadows of everything, `others` too. */
   shadows(others: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
     return weld(mergeGeometries([...this.casters, ...others]));

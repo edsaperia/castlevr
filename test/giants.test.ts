@@ -12,7 +12,7 @@ it('has a giant waiting in the halls of a castle, where there is room for it, an
   for (const seed of [1, 2, 3]) {
     const { world, add, remove, entryOf } = createBridgeWorld(seed);
     const gate = Array.from({ length: 9 }, (_, k) => k).find((k) => castlePart(seed, k) === 0)!;
-    for (const one of sections(seed, 60, gate - 1, 3)) add.call({ remove }, one);
+    for (const one of sections(seed, 84, gate - 1, 3)) add.call({ remove }, one);
     const { x, y, z } = entryOf(gate);
     const all = createFoes(createRng(seed), KINDS);
     all.enter({ ...world, tallest: () => 9 }, () => USUAL_WAYS);

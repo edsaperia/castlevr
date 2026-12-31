@@ -1,3 +1,3 @@
 import { walkTheBridge } from './endlessWays';
 
-walkTheBridge(60);
+walkTheBridge(120, [3, 4]);
