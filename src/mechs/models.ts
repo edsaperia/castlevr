@@ -17,6 +17,7 @@ export interface MechModel {
 interface Baked { name: string; tall: number; across: number; muzzle: number[]; parts: MechPart[]; pattern: number; paints: number[]; corners: number; triangles: number; places: number; normals: number; colours: number; own: number; uvs: number; index: number }
 
 const SIZE = 256;
+const SMALL = 1.4;
 
 /** Its paint: a pattern of four colours. */
 function paintOf(pattern: Uint8Array, which: number, paints: readonly number[]): THREE.DataTexture {
@@ -72,7 +73,7 @@ export async function loadMechs(): Promise<MechModel[]> {
   const { patterns: from, mechs } = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, start - 4))) as { patterns: number; mechs: Baked[] };
   const pattern = new Uint8Array(buffer, start + from, (SIZE * SIZE * 5) / 4);
   patterns = pattern;
-  return mechs.map((baked) => {
+  const models = mechs.map((baked) => {
     const { corners } = baked;
     const geometry = new THREE.BufferGeometry();
     const places = new Int16Array(buffer, start + baked.places, corners * 4);
@@ -93,6 +94,10 @@ export async function loadMechs(): Promise<MechModel[]> {
     geometry.setAttribute('laid', new THREE.BufferAttribute(Float32Array.from(uvs, (v) => v / 8192), 2));
     geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer, start + baked.index, baked.triangles * 3), 1));
 
+    return { baked, geometry };
+  });
+  // Two of each of the small ones, for the factions that come in numbers.
+  return [...models, ...models.filter(({ baked }) => baked.tall < SMALL)].map(({ baked, geometry }) => {
     const mesh = new THREE.SkinnedMesh(geometry, materialOf(paintOf(pattern, baked.pattern, baked.paints)));
     mesh.name = baked.name;
     mesh.frustumCulled = false;

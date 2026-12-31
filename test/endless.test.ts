@@ -83,7 +83,7 @@ describe('the endless bridge', () => {
     for (const { kind, state, drop, at } of foes) if (kind < 3) { expect(state).toBe('walking'); expect(drop).toBe(0); expect(at.y).toBeLessThan(5); }
   });
   it('is made only of materials that the page has', () => {
-    const known = new Set<string>([...MATERIAL_NAMES, 'Flowers', 'Water', 'Glass', 'Cloth']);
+    const known = new Set<string>([...MATERIAL_NAMES, 'Dyed', 'Flowers', 'Water', 'Glass', 'Cloth']);
     for (const { lots } of [...sections(1, 60, 0, 4), ...sections(3, 60, 2, 2)]) for (const { name } of lots) expect(known).toContain(name);
   });
   it('gives each stretch a faction, all of them before any comes again', () => {

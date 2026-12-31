@@ -68,6 +68,8 @@ export function createBridgeWorld() {
   return {
     world,
     walkOff: walking.walkOff,
+    /** How high the highest thing here goes, or far down if there is none. */
+    topAt: (x: number, z: number) => Math.max(-1e3, ...walking.topsAt(x, z)),
     standing: standing as ReadonlyMap<number, Standing>,
     /** Puts a section where it belongs. */
     add(made: Made) {

@@ -136,6 +136,18 @@ export interface MaterialLibrary {
   dispose(): void;
 }
 
+/** What a material of a library shows, as a picture of its own, to begin another library with. */
+export function pictureOf(library: MaterialLibrary, name: MaterialName): SurfacePicture {
+  const material = library.get(name);
+  const pixelsOf = (map: THREE.Texture) => new Uint8ClampedArray((map as THREE.DataTexture).image.data as Uint8Array);
+  const { width, height } = (material.map as THREE.DataTexture).image;
+  const { tones, isInPatches } = varietyOf(material);
+  return {
+    width, height, tiles: true, span: library.span(name), roughness: material.roughness, metalness: material.metalness, isInPatches,
+    colour: pixelsOf(material.map!), facing: pixelsOf(material.normalMap!), tones: tones && { ...tones, patterns: tones.patterns.slice() },
+  };
+}
+
 /** `ready` gives any of its pictures that have been drawn already, perhaps on another thread. They must be of the same seed. */
 export function createMaterialLibrary(seed: number, ready: ReadonlyMap<MaterialName, SurfacePicture> = new Map()): MaterialLibrary {
   const made = new Map<MaterialName, { material: THREE.MeshStandardMaterial; span: number }>();

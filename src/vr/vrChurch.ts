@@ -20,7 +20,12 @@ import { LOOT_THINGS } from '../props/lootThings';
 import { lightThriftily } from '../render/thriftyLights';
 import { createSkyDome, skyward } from '../render/skyDome';
 import { ARM, CHANCEL, NAVE } from './plan';
+import { mixColours } from '../sky/colour';
+import { mixSky } from '../sky/mixSky';
+import type { SkySettings, Weather } from '../sky/settings';
 import { createSky } from '../sky/sky';
+import { toneMapped } from '../render/toneMapped';
+import { createRain } from '../endless/rain';
 import type { MechModel } from '../mechs/models';
 import { createGlows } from './glows';
 import { createHunt, type Hunt } from './hunt';
@@ -74,12 +79,22 @@ const BY_CHURCH = 12;
 const FALL = { pull: 6, most: 12 };
 /** Seconds that everything takes to fade to the colour of the sky, and back, as the player is taken elsewhere. */
 const VEIL = { out: 0.45, in: 0.8 };
+/** Seconds that one weather or season takes to turn into the next. */
+const TURNS_IN = 14;
+/** How much falls out of the sky, by the weather. */
+const FALLS: Partial<Record<Weather, { rain?: number; snow?: number }>> = { rain: { rain: 0.6 }, storm: { rain: 1 }, snow: { snow: 1 } };
+/** Fog is thinner than in the open air of the castle's own pictures, or one would see no way ahead; and thinner still indoors. */
+const FOG = { reach: 1.5, indoors: 2 };
+/** Seconds from one thunder to the next, far off, in a storm. It is only heard: no sky here ever flashes. */
+const THUNDER = [14, 32] as const;
+/** The sky over the castle. */
+const FINE: Pick<SkySettings, 'season' | 'weather'> = { season: 'autumn', weather: 'clear' };
 /** Where the best distance is kept, in this browser alone. */
 const BEST = 'castlevr best';
 /** How far a head may lean from where its feet are, in metres. */
 const LEANS = 0.3;
 
-export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[], wanted: { width?: number; seed?: number; onBridge?: boolean } = {}): VrChurch {
+export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[], wanted: { width?: number; seed?: number; from?: number; onBridge?: boolean } = {}): VrChurch {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   lightThriftily();
@@ -91,6 +106,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
 
   const scene = new THREE.Scene();
+  // Always there, or every shader would be built anew for the first mist: in the castle it is too far off to see.
+  const fog = scene.fog = new THREE.Fog(0xffffff, 1e5, 1e6);
   const church = buildChurch(library);
   const lights = createWindowLights(church.windows, { stoneOf: church.stoneOf, reach: metres(40), haze: 0.07 });
   const ambient = new THREE.HemisphereLight();
@@ -112,7 +129,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   // It shrinks to nothing for the eyes, right after the shadows are thrown.
   caster.visible = false;
   const throwShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
-  const bridge = createBridge(library, LOOT_THINGS.length);
+  const bridge = createBridge(library, LOOT_THINGS.length, (texture) => renderer.initTexture(texture));
+  const rain = createRain(bridge.topAt);
   bridge.casters.visible = false;
   let isOnBridge = false;
   renderer.shadowMap.render = (...all) => {
@@ -177,7 +195,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     else sites.push({ at: at.clone().setY(at.y + metres(0.2)), strength: 0.9 + size * 4, reach: metres(17) });
   }
   const lamps = createLamps(sites, fires, glows);
-  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth);
+  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
+  const [heardRain, heardWind] = [sounds.goingOn('rain'), sounds.goingOn('wind')];
   const flicker = createFlicker(church.object);
 
   const rig = new THREE.Group();
@@ -301,6 +320,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     veil.material.color.copy(horizon).multiplyScalar(0.25 + 0.6 * daylight);
   }
 
+  /** The sky that was, the one that comes, and how far it has got. */
+  let skies = { from: FINE, to: FINE, part: 1 };
   let best = 0;
   try { best = Number(localStorage.getItem(BEST)) || 0; } catch { /* A browser may keep nothing. */ }
   /** Has everything that knows of a world know of this one. */
@@ -320,13 +341,15 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     haunts = onBridge ? createHaunts(Math.random, bridge.floors, world.isSolid, 4) : castleHaunts;
     hunt.enter(world, onBridge ? bridge.factionAt : undefined);
     hoard.enter(onBridge ? bridge.loot : castleLoot);
+    skies = { from: FINE, to: FINE, part: 1 };
+    rain.forget();
     glassShown = sunShown = skyShown = -Infinity;
   }
   const castleLoot = hoard.loot;
   let stoodOn = -1;
   /** To the bridge: a new one unless it is to go on where the player is, only as wide as is wanted now. */
   function toBridge(width: number | undefined, isSame: boolean) {
-    const number = isSame ? bridge.numberAt(place) : 0;
+    const number = isSame ? bridge.numberAt(place) : wanted.from ?? 0;
     let isAsked = false;
     travel(() => {
       if (!isSame) settle(true);
@@ -340,6 +363,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       bridge.settle();
       stoodOn = number;
       goTo(bridge.entryOf(number), true);
+      skies = { from: bridge.skyOn(number), to: bridge.skyOn(number), part: 1 };
       if (!isSame) hoard.tell('The endless bridge', `Land of the ${bridge.factionAt(place).name}`);
     });
   }
@@ -416,8 +440,46 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const stickOf = (hand: XRHandedness) => ({ x: sticks[hand]?.axes[2] ?? 0, y: sticks[hand]?.axes[3] ?? 0 });
 
   let hour = 14.5;
+  /** How far one is indoors, from 0 to 1, and how long until it thunders. */
+  let sheltered = 0;
+  let thunder = 10;
+  let fogged = { near: 1e5, far: 1e6 };
+  const [white, overhead] = [new THREE.Color(), new THREE.Vector3()];
+  /** Rain and snow, what one hears of them, and the fog. `unit` is how long the eye's measure is. */
+  function passWeather(seconds: number, unit: number) {
+    camera.getWorldPosition(overhead).y += 1;
+    if (!isOnBridge) {
+      Object.assign(fog, { near: 1e5, far: 1e6 });
+      heardRain(0, overhead);
+      heardWind(0, overhead);
+      rain.object.visible = false;
+      return;
+    }
+    const wantedSky = bridge.skyOn(bridge.numberAt(place));
+    if (skies.part < 1) skies.part = Math.min(1, skies.part + seconds / TURNS_IN);
+    else if (wantedSky.season !== skies.to.season || wantedSky.weather !== skies.to.weather) skies = { from: skies.to, to: wantedSky, part: 0 };
+    const amount = (of: 'rain' | 'snow') => (FALLS[skies.from.weather]?.[of] ?? 0) * (1 - skies.part) + (FALLS[skies.to.weather]?.[of] ?? 0) * skies.part;
+    const falls = { rain: amount('rain'), snow: amount('snow'), wind };
+    sheltered += ((world.isUnderSky(head) ? 0 : 1) - sheltered) * Math.min(1, seconds * 1.5);
+    const reach = FOG.reach * (1 + FOG.indoors * sheltered);
+    fogged = { near: skyFog.near * reach, far: skyFog.far * reach };
+    fog.near = fogged.near * unit;
+    fog.far = fogged.far * unit;
+    toneMapped(horizon, fog.color);
+    rain.object.visible = true;
+    rain.draw(seconds, head, falls, white.setScalar(0.25 + 0.75 * daylight).lerp(horizon, 0.4));
+    // Both are heard from all round.
+    heardRain(falls.rain * (0.32 - 0.2 * sheltered), overhead);
+    heardWind(Math.max(0, wind - 0.45) * (0.5 - 0.3 * sheltered), overhead);
+    if (falls.rain > 0.9 && (thunder -= seconds) < 0) {
+      thunder = THUNDER[0] + Math.random() * (THUNDER[1] - THUNDER[0]);
+      sounds.play('thunder', 0.35 - 0.15 * sheltered, 0.7 + 0.2 * Math.random());
+    }
+  }
   let daylight = 1;
   const horizon = new THREE.Color();
+  let skyFog = { near: 1e5, far: 1e6 };
+  let wind = 0;
   const WARM = new THREE.Color(1, 0.85, 0.6);
   let glassShown = -Infinity;
   let sunShown = -Infinity;
@@ -427,9 +489,11 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   function showSky(seconds: number, isBy: boolean) {
     // In steps, so that the shadows do not swim.
     if (isOnBridge) sun.target.position.set(0, 0, metres(Math.floor((place.z - 45) / 12) * 12));
-    const outside = createSky({ hour, season: 'autumn', weather: 'clear' });
+    const outside = skies.part < 1 ? mixSky(createSky({ hour, ...skies.from }), createSky({ hour, ...skies.to }), skies.part) : createSky({ hour, ...skies.to });
+    skyFog = outside.fog;
+    wind = outside.wind;
     const { direct } = outside;
-    const sky = direct.source === 'sun' ? { ...outside, direct: { ...direct, colour: SUN.colour, strength: direct.strength * SUN.strength } } : outside;
+    const sky = direct.source === 'sun' ? { ...outside, direct: { ...direct, colour: isOnBridge ? mixColours(SUN.colour, direct.colour, 0.4) : SUN.colour, strength: direct.strength * SUN.strength } } : outside;
     const strength = eyesUsedTo(sky);
     if (!isOnBridge && (isBy || seconds - glassShown > 1)) {
       lights.show(sky);
@@ -537,12 +601,15 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     if (!isOnBridge) sight.look(place);
     else if (trip?.phase !== 'away') {
       const number = bridge.numberAt(place);
-      if (bridge.keep(number)) hunt.foes.forget();
-      if (!fall && bridge.farOf(place) > best) best = bridge.farOf(place);
+      if (bridge.keep(number)) {
+        hunt.foes.forget();
+        rain.forget();
+      }
+      if (!fall && !wanted.from && bridge.farOf(place) > best) best = bridge.farOf(place);
       if (number > stoodOn && !trip) {
         stoodOn = number;
         try { localStorage.setItem(BEST, String(best)); } catch { /* Then it is forgotten. */ }
-        if (bridge.isGate(number)) hoard.tell(`Land of the ${bridge.factionAt(place).name}`, `${bridge.farOf(place)} m from the start`);
+        if (bridge.isGate(number)) hoard.tell(`Land of the ${bridge.factionAt(place).name}`, `${bridge.factionAt(place).known[0].toUpperCase()}${bridge.factionAt(place).known.slice(1)}`);
       }
       lamps.enter(bridge.sites(), bridge.fires());
     }
@@ -556,11 +623,12 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const player = { eye: { x: eye.x, y: eye.y, z: eye.z }, floor: place.y, look: { x: ahead.x, y: ahead.y, z: ahead.z } };
     hunt.draw(passed, renderer.xr.isPresenting && mood !== 'off' && !trip ? player : undefined, storm.shake);
     const unit = renderer.xr.isPresenting ? METRES_PER_UNIT : 1;
+    passWeather(passed, unit);
     hoard.draw(passed, renderer.xr.isPresenting ? { x: eye.x, y: place.y, z: eye.z } : undefined);
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
     haunts.pass(passed);
     storm.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8, unit);
-    if (isOnBridge) bridge.draw(seconds, frame, { x: head.x, y: head.y, z: head.z }, { horizon, light: daylight });
+    if (isOnBridge) bridge.draw(seconds, frame, { x: head.x, y: head.y, z: head.z }, { horizon, light: daylight, fog: fogged });
     else maze.draw(seconds, { horizon, light: daylight });
     glows.end();
     menu.draw();

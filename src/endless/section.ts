@@ -11,8 +11,11 @@ import type { Mason } from '../maze/stone';
 import { slab } from '../props/arches';
 import { box } from '../props/parts';
 import { createRng } from '../rng';
-import { Builder, deep, DOWN, LEAVES, middle, PARAPET, PATH, spread, STONES, THICK, wide, type Area, type Flame } from './builder';
-import { basin, GRASS, isle, KINDS, LEAST, rotundaAt, type Kind } from './places';
+import { Builder, deep, DOWN, middle, PARAPET, PATH, spread, THICK, wide, type Area, type Flame } from './builder';
+import { stoneOf } from '../materials/houseStone';
+import type { Rgb } from '../maze/plan';
+import { landOf } from './lands';
+import { basin, isle, KINDS, LEAST, rotundaAt, type Kind } from './places';
 import { CASTLE_DEEP, castle } from './castle';
 import { CASTLE, castlePart, LENGTH, stretchOf } from './settings';
 
@@ -198,9 +201,9 @@ function spans(b: Builder, width: number) {
     const x = (ways[k] + ways[k + 1]) / 2;
     const y = b.between(-7, 1);
     b.shape('Rubble wall', new THREE.ConeGeometry(3, 9, 9).rotateX(Math.PI).translate(x, y - 4.5, -LENGTH / 2));
-    b.shape('Meadow grass', new THREE.CylinderGeometry(3, 3, 0.4, 9).translate(x, y, -LENGTH / 2), { tint: GRASS });
+    b.shape('Meadow grass', new THREE.CylinderGeometry(3, 3, 0.4, 9).translate(x, y, -LENGTH / 2), { tint: b.grass });
     b.solid(x, -LENGTH / 2, 4.4, 4.4, y - 0.4, y + 0.2);
-    b.tree(x, -LENGTH / 2, y + 0.2, 1.5, b.pick(LEAVES));
+    b.tree(x, -LENGTH / 2, y + 0.2, 1.5);
   }
   if (court) {
     b.disc(court.x, court.z, court.r, -0.7, 0.03);
@@ -221,7 +224,8 @@ export function themeOf(seed: number, number: number): Theme {
 export function buildSection({ seed, number, width, before, after }: Order, spanOf: (name: MaterialName) => number): Section {
   const rng = createRng(deriveSeed(seed, `section ${number}`));
   const stretch = stretchOf(number);
-  const b = new Builder(rng, STONES[Math.floor(hash01(stretch, seed % 1000) * STONES.length)], spanOf);
+  const land = landOf(seed, stretch);
+  const b = new Builder(rng, stoneOf(land.house).carved.light.map((v) => v / 255) as unknown as Rgb, spanOf, land.season);
   const half = width / 2;
   const theme = themeOf(seed, number);
   const gaps: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] };
@@ -231,7 +235,7 @@ export function buildSection({ seed, number, width, before, after }: Order, span
   if (part === undefined || part === CASTLE.long - 1) b.floor('Flagstone floor', { x0: -half, x1: half, z0: -LENGTH, z1: -LENGTH + PATH });
   let beside: Solid[] | undefined;
   if (part !== undefined) {
-    beside = castle(b, width, deriveSeed(seed, `castle ${stretch}`), part, Math.floor(hash01(stretch, seed % 997) * HOUSE_NAMES.length));
+    beside = castle(b, width, deriveSeed(seed, `castle ${stretch}`), part, HOUSE_NAMES.indexOf(land.house));
     body(b, -half, half, CASTLE_DEEP);
   } else if (theme === 'spans') {
     spans(b, width);

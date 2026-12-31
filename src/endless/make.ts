@@ -12,9 +12,9 @@ import { buildSection, type Order } from './section';
 import { LENGTH } from './settings';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
-export type Spans = Partial<Record<MaterialName, number>>;
+export type Spans = Partial<Record<MaterialName | 'Dyed', number>>;
 /** What is drawn at once. That which is too fine to be seen from afar is in one of the strips of its section, from its start. */
-export interface Lot { name: MaterialName | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
+export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
 export interface Made {
   number: number;
   width: number;

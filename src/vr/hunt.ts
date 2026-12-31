@@ -4,7 +4,7 @@ import { wear, type MechModel, type MechPaint } from '../mechs/models';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { LABYRINTH } from '../maze/space';
 import type { Place, World } from '../maze/walking';
-import { createFoes, FALLS_APART, muzzleOf, strideOf, type Foe, type FoeKind, type Player } from './foes';
+import { createFoes, FALLS_APART, GUNS, muzzleOf, strideOf, type Foe, type FoeKind, type Player, type Shot, type Ways } from './foes';
 import type { Glows } from './glows';
 import { createHearts } from './hearts';
 import type { Sounds } from './sounds';
@@ -21,10 +21,28 @@ const AWWS = 1.7;
 const STEPS_FALL = [5, 2] as const;
 const PINK = new THREE.Color(1, 0.25, 0.5);
 const PUFFS = 11;
+/** How each kind of shot looks: how broad its glow and its heart of light are, in metres, how many glows follow it, and how far apart. */
+const LOOKS: Readonly<Record<Shot['kind'], { wide: number; core: number; tail: number; apart: number; heart: number }>> = {
+  shells: { wide: 0.6, core: 0.2, tail: 5, apart: 0.07, heart: 0.62 },
+  bombs: { wide: 0.5, core: 0.26, tail: 2, apart: 0.09, heart: 0.5 },
+  bolts: { wide: 0.32, core: 0.12, tail: 3, apart: 0.13, heart: 0.3 },
+  lance: { wide: 0.3, core: 0.12, tail: 9, apart: 0.28, heart: 0.4 },
+  rockets: { wide: 0.5, core: 0.16, tail: 9, apart: 0.16, heart: 0.5 },
+  orbs: { wide: 1.2, core: 0.5, tail: 1, apart: 0.2, heart: 0.75 },
+  bullet: { wide: 0.12, core: 0.05, tail: 2, apart: 0.18, heart: 0.2 },
+};
+const hues = new Map<number, THREE.Color>();
+const hueOf = (hue: number | undefined): THREE.Color => {
+  if (hue === undefined) return SHOT;
+  if (!hues.has(hue)) hues.set(hue, new THREE.Color(hue));
+  return hues.get(hue)!;
+};
 
 /** The same number for the same ones each time, from -1 to 1. */
 const dice = (...of: number[]) => { const x = Math.sin(of.reduce((sum, one, k) => sum + (one + 1) * (12.9898 + 65.17 * k), 0)) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
 const inUnits = ({ x, y, z }: Place, to: THREE.Vector3) => to.set(metres(x), metres(y), metres(z));
+
+export interface HuntFaction extends MechPaint { ways: Partial<Ways> }
 
 export interface Hunt {
   object: THREE.Object3D;
@@ -35,15 +53,15 @@ export interface Hunt {
   foes: ReturnType<typeof createFoes>;
   /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
   befriend(isFriendly: boolean): void;
-  /** Takes them to another world, where they wear what `paintAt` says for the place that they come to. */
-  enter(world: World, paintAt?: (at: Place) => MechPaint | undefined): void;
+  /** Takes them to another world, where they wear and fight as `paintAt` says for the place that they come to. */
+  enter(world: World, paintAt?: (at: Place) => HuntFaction | undefined): void;
   /** Whether a hand points right at one. */
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
 }
 
 export function createHunt(models: readonly MechModel[], glows: Glows, sounds: Sounds, head: THREE.Object3D, felled: (at: Place, height: number) => void): Hunt {
   let world: World = LABYRINTH;
-  let paintAt: ((at: Place) => MechPaint | undefined) | undefined;
+  let paintAt: ((at: Place) => HuntFaction | undefined) | undefined;
   // Those with barrels that go round have miniguns, and the rest lob shells.
   const kinds: FoeKind[] = models.map((model) => ({ tall: model.tall, across: model.across, muzzle: model.muzzle, gun: model.parts.some(({ is }) => is === 'spin') ? 'minigun' : 'shells' }));
   const foes = createFoes(Math.random, kinds);
@@ -171,7 +189,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     enter(next, paint) {
       world = next;
       paintAt = paint;
-      foes.enter(next);
+      foes.enter(next, paint && ((at) => paint(at)?.ways));
     },
     befriend(friendly) { isFriendly = friendly; },
     isAimedAt(from, direction) {
@@ -207,8 +225,11 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
               if (!isFriendly) sounds.play('tread', 0.35 * foe.height ** 0.6, 1.45 * deep, at, STEPS_FALL);
             }
             else if (told.kind === 'shoots') {
-              if (isFriendly) sounds.play('pop', 1, 0.75, at);
-              else sounds.play('thump', 1.1, 1.3 * deep, at);
+              // What goes fast cracks, and what is heavy coughs.
+              const { falls, pace } = GUNS[foe.ways.gun === 'minigun' ? 'shells' : foe.ways.gun];
+              if (isFriendly) sounds.play('pop', 1, falls ? 0.75 : 1.05, at);
+              else if (falls || pace < 9) sounds.play('thump', 1.1, (falls ? 1.3 : 1.7) * deep, at);
+              else sounds.play('round', pace > 20 ? 1.6 : 0.9, pace > 20 ? 0.55 : 0.75, at);
             }
             else if (told.kind === 'touches down') {
               if (isFriendly) burstAt(foe.at, 10);
@@ -221,6 +242,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
               glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.5), FIRE[0], 1.4);
             }
           } else if (isFriendly && told.kind === 'lands') sounds.play('twinkle', 0.8, 0.95 + Math.random() * 0.15, burstAt(told.at, 14));
+          else if (told.kind === 'bounces') sounds.play(isFriendly ? 'pop' : 'thump', 0.35, isFriendly ? 1.3 : 2.4, inUnits(told.at, at));
           else if (isFriendly && told.kind === 'pings') burstAt(told.at, 2);
           else if (told.kind === 'lands') sounds.play('blast', 1, 1.5, spark(told.at, 2.6));
           else if (told.kind === 'pings') spark(told.at, 0.5);
@@ -258,29 +280,37 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           if (foe.drop > 0) for (let k = 0; k < 5; k++) glows.add(at.set(foe.at.x, foe.at.y + k * 1.1, foe.at.z).multiplyScalar(metres(1)), metres(foe.height * (0.8 - 0.13 * k)), isFriendly ? PINK : SHOT, 0.9 - 0.16 * k);
           const { sky } = (mesh.material as THREE.Material).userData as { sky: { value: number } };
           sky.value += ((world.isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
-          if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : SHOT, (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);
+          if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : hueOf(foe.ways.hue), (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);
+          // A lance shows where it is about to go: a row of faint lights, that draws together as it takes aim.
+          if (foe.ways.gun === 'lance' && foe.heat > 0 && kinds[foe.kind].gun !== 'minigun') {
+            const from = muzzleOf(foe, kinds);
+            const [flat, rise] = [Math.cos(foe.up), Math.sin(foe.up)];
+            for (let k = 1; k <= 12; k++) {
+              const far = k * 1.5;
+              glows.add(at.set(from.x - Math.sin(foe.line) * flat * far, from.y + rise * far, from.z - Math.cos(foe.line) * flat * far).multiplyScalar(metres(1)), metres(0.05 + 0.05 * foe.heat), isFriendly ? PINK : hueOf(foe.ways.hue), 1.3 * foe.heat ** 2);
+            }
+          }
         }
       }
       hearts.begin(head);
       for (const [k, shot] of foes.shots.entries()) {
         inUnits(shot.at, at);
         inUnits(shot.way, way);
+        const look = LOOKS[shot.kind];
+        const isBullet = shot.kind === 'bullet';
+        way.normalize();
         if (isFriendly) {
-          const isBig = shot.kind === 'shell';
+          const isBig = look.heart >= 0.5;
           // The big ones beat as they fly.
-          hearts.add(at, metres(isBig ? 0.62 + 0.09 * Math.sin(shot.left * 11) : 0.2), isBig ? 0.25 * Math.sin(shot.left * 3) : 0.3 * (k % 3 - 1), !isBig && k % 2 === 1);
-          glows.add(at, metres(isBig ? 0.75 : 0.22), PINK, isBig ? 0.16 : 0.12);
-          if (isBig) for (let n = 1; n < 4; n++) hearts.add(at.addScaledVector(way, -0.07), metres(0.24 - 0.05 * n), 0.4 * (n % 2 ? 1 : -1), true);
+          hearts.add(at, metres(look.heart * (isBig ? 1 + 0.14 * Math.sin(shot.left * 11) : 1)), isBig ? 0.25 * Math.sin(shot.left * 3) : 0.3 * (k % 3 - 1), !isBig && k % 2 === 1);
+          glows.add(at, metres(look.heart * 1.2), PINK, isBig ? 0.16 : 0.12);
+          if (isBig || shot.kind === 'lance') for (let n = 1; n < 4; n++) hearts.add(at.addScaledVector(way, -metres(0.3)), metres(0.24 - 0.05 * n), 0.4 * (n % 2 ? 1 : -1), true);
           continue;
         }
-        if (shot.kind === 'bullet') {
-          way.normalize();
-          for (let k = 0; k < 3; k++) glows.add(at.addScaledVector(way, k ? -0.09 : 0), metres(0.12 - 0.025 * k), FIRE[k ? 1 : 0], 2.4 - 0.7 * k);
-          continue;
-        }
-        glows.add(at, metres(0.6), SHOT, 1.6);
-        glows.add(at, metres(0.2), FIRE[0], 3);
-        for (let k = 1; k < 6; k++) glows.add(at.addScaledVector(way, -0.035), metres(0.34 - 0.045 * k), SHOT, 1.1 - 0.18 * k);
+        const hue = hueOf(shot.hue);
+        glows.add(at, metres(look.wide), isBullet ? FIRE[0] : hue, isBullet ? 2.4 : 1.6);
+        if (!isBullet) glows.add(at, metres(look.core), hue, 3.4);
+        for (let n = 1; n <= look.tail; n++) glows.add(at.addScaledVector(way, -metres(look.apart)), metres(look.wide * (0.62 - (0.4 * n) / look.tail)), isBullet && shot.hue === undefined ? FIRE[1] : hue, (isBullet ? 1.7 : 1.1) * (1 - n / (look.tail + 1)));
       }
       for (let k = burst.length - 1; k >= 0; k--) {
         const one = burst[k];

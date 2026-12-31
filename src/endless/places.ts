@@ -7,7 +7,6 @@ import { box, turned } from '../props/parts';
 import { METRES_PER_UNIT } from '../scale';
 import { deep, inset, LEAVES, middle, PARAPET, spread, VERDIGRIS, wide, type Area, type Builder, type Way } from './builder';
 
-export const GRASS: Rgb = [1, 1, 1];
 export type Kind = (b: Builder, area: Area) => void;
 
 export const bed = (b: Builder, x: number, z: number, y = 0) => b.garden(x, z, y, { kind: 'Flower bed', width: 4, height: 2, design: 'Box', version: Math.floor(b.rng() * 6) }, b.chance(0.5) ? Math.PI / 2 : 0, 0);
@@ -26,7 +25,7 @@ export const centrepiece = (b: Builder, x: number, z: number, y = 0) => {
 
 /** Beds and knots of box round a centrepiece, in a low hedge with a gap in the middle of each side. */
 export const garden: Kind = (b, area) => {
-  b.floor('Meadow grass', area, 0, GRASS);
+  b.floor('Meadow grass', area);
   const { x, z } = middle(area);
   const [w, d] = [wide(area) / 2, deep(area) / 2];
   for (const [across, along] of [[w * 2, 2], [2, d * 2]]) b.shape('Gravel', box(across, 0.05, along, x, across === 2 ? 0.005 : 0, z), { tint: [1, 0.95, 0.85], shadow: false });
@@ -35,8 +34,8 @@ export const garden: Kind = (b, area) => {
     for (const end of [-1, 1]) {
       const [across, along] = [w - 2.6, d - 2.6];
       const [hx, hz] = [x + side * (1.9 + across / 2), z + end * (1.9 + along / 2)];
-      b.block('Box hedge', hx, z + end * (d - 0.5), across, 0.6, 0, 0.9, { tint: [1, 1, 1] });
-      b.block('Box hedge', x + side * (w - 0.5), hz, 0.6, along, 0, 0.9, { tint: [1, 1, 1] });
+      b.block('Box hedge', hx, z + end * (d - 0.5), across, 0.6, 0, 0.9, { tint: b.grass });
+      b.block('Box hedge', x + side * (w - 0.5), hz, 0.6, along, 0, 0.9, { tint: b.grass });
       if (b.chance(0.35) && Math.min(across, along) > 6) b.garden(hx, hz, 0, { kind: 'Knot garden', width: 5, height: 5, design: b.pick(['Diamond', 'Rings', 'Squares']) }, 0, 0);
       else for (const px of spread(hx - across / 2 + 2.4, hx + across / 2 - 2.4, 6)) for (const pz of spread(hz - along / 2 + 2.4, hz + along / 2 - 2.4, 5)) if (b.chance(0.7)) bed(b, px, pz);
       if (b.chance(0.6)) b.garden(x + side * 2.4, z + end * 2.4, 0, { kind: 'Topiary', width: 1.1, height: 2.4, design: b.pick(['Cone', 'Ball', 'Spiral', 'Tiers']) });
@@ -48,8 +47,8 @@ export const garden: Kind = (b, area) => {
 
 /** Trees on grass, near each other but never so near that one cannot pass. */
 export const copse: Kind = (b, area) => {
-  b.floor('Meadow grass', area, 0, GRASS);
-  const own = b.pick(LEAVES);
+  b.floor('Meadow grass', area);
+  const own = b.pick(LEAVES[b.season]);
   const stood: { x: number; z: number }[] = [];
   const many = (wide(area) * deep(area)) / 34;
   for (let tries = 0; tries < many * 4 && stood.length < Math.min(many, 26); tries++) {
@@ -64,7 +63,7 @@ export const copse: Kind = (b, area) => {
 
 /** Hedges over head height, with gaps on every side and hardly a dead end. */
 export const maze: Kind = (b, area) => {
-  b.floor('Meadow grass', area, 0, GRASS);
+  b.floor('Meadow grass', area);
   const [across, along] = [Math.max(3, Math.floor(wide(area) / 3.8)), Math.max(3, Math.floor(deep(area) / 3.8))];
   const [dx, dz] = [wide(area) / across, deep(area) / along];
   const open = new Set<string>();
@@ -81,8 +80,8 @@ export const maze: Kind = (b, area) => {
   }
   const tall = b.between(1.9, 2.5);
   const isGap = (key: string, isEdge: boolean, nth: number) => (isEdge ? nth % 3 === 1 : open.has(key) || b.chance(0.4));
-  for (let i = 0; i <= across; i++) for (let j = 0; j < along; j++) if (!isGap(`x ${i} ${j}`, i === 0 || i === across, j)) b.block('Box hedge', Math.min(area.x1 - 0.4, Math.max(area.x0 + 0.4, area.x0 + i * dx)), area.z0 + (j + 0.5) * dz, 0.8, dz + 0.75, 0, tall, { tint: GRASS });
-  for (let j = 0; j <= along; j++) for (let i = 0; i < across; i++) if (!isGap(`z ${i} ${j}`, j === 0 || j === along, i)) b.block('Box hedge', area.x0 + (i + 0.5) * dx, Math.min(area.z1 - 0.4, Math.max(area.z0 + 0.4, area.z0 + j * dz)), dx + 0.75, 0.8, 0, tall - 0.02, { tint: GRASS });
+  for (let i = 0; i <= across; i++) for (let j = 0; j < along; j++) if (!isGap(`x ${i} ${j}`, i === 0 || i === across, j)) b.block('Box hedge', Math.min(area.x1 - 0.4, Math.max(area.x0 + 0.4, area.x0 + i * dx)), area.z0 + (j + 0.5) * dz, 0.8, dz + 0.75, 0, tall, { tint: b.grass });
+  for (let j = 0; j <= along; j++) for (let i = 0; i < across; i++) if (!isGap(`z ${i} ${j}`, j === 0 || j === along, i)) b.block('Box hedge', area.x0 + (i + 0.5) * dx, Math.min(area.z1 - 0.4, Math.max(area.z0 + 0.4, area.z0 + j * dz)), dx + 0.75, 0.8, 0, tall - 0.02, { tint: b.grass });
   b.garden(area.x0 + (Math.floor(across / 2) + 0.5) * dx, area.z0 + (Math.floor(along / 2) + 0.5) * dz, 0, { kind: 'Sundial', width: 0.9, height: 1.05 });
 };
 
@@ -90,13 +89,13 @@ export const maze: Kind = (b, area) => {
 export const cloister: Kind = (b, area) => {
   const WALK = 3.8;
   const inner = inset(area, WALK);
-  b.floor('Meadow grass', inner, 0, GRASS);
+  b.floor('Meadow grass', inner);
   const { x, z } = middle(area);
   const HIGH = 4.4;
   for (const side of [-1, 1]) {
     const [px, pz] = [side < 0 ? area.x0 : inner.x1, side < 0 ? area.z0 : inner.z1];
     for (const strip of [{ x0: px, x1: px + WALK, z0: area.z0, z1: area.z1 }, { x0: inner.x0, x1: inner.x1, z0: pz, z1: pz + WALK }]) {
-      b.floor('Chequered tile floor', strip, 0, b.tint, 0.4);
+      b.floor('Chequered tile floor', strip, 0, [1, 1, 1], 0.4);
       const at = middle(strip);
       b.block('Flagstone floor', at.x, at.z, wide(strip), deep(strip), HIGH, HIGH + 0.45, { sky: 0.6 });
       b.shape('Roof slates', box(wide(strip) - 0.6, 0.35, deep(strip) - 0.6, at.x, HIGH + 0.6, at.z), { tint: [1, 1, 1], shadow: false });
@@ -141,13 +140,13 @@ export function rotundaAt(b: Builder, x: number, z: number, radius: number, y = 
   else b.garden(x, z, foot, { kind: 'Basin fountain', width: 2.6, height: 1.2 }, 0, 1.2);
 }
 export const rotunda: Kind = (b, area) => {
-  b.floor(b.chance(0.5) ? 'Meadow grass' : 'Flagstone floor', area, 0, GRASS);
+  b.floor(b.chance(0.5) ? 'Meadow grass' : 'Flagstone floor', area);
   const { x, z } = middle(area);
   const radius = Math.min(7, Math.min(wide(area), deep(area)) / 2 - 4);
   rotundaAt(b, x, z, radius);
   for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     const [cx, cz] = [x + p * (wide(area) / 2 - 2.2), z + q * (deep(area) / 2 - 2.2)];
-    if (b.chance(0.5)) b.tree(cx, cz, 0, b.between(0.8, 1.2), b.pick(LEAVES));
+    if (b.chance(0.5)) b.tree(cx, cz, 0, b.between(0.8, 1.2));
     else b.garden(cx, cz, 0, { kind: 'Planter', width: 1.1, height: 1.9, version: Math.floor(b.rng() * 3) });
   }
 };
@@ -224,7 +223,7 @@ export const sunken: Kind = (b, area) => {
     b.floor('Flagstone floor', { x0: side < 0 ? area.x0 : pit.x1, x1: side < 0 ? pit.x0 : area.x1, z0: area.z0, z1: area.z1 });
     b.floor('Flagstone floor', { x0: pit.x0, x1: pit.x1, z0: side < 0 ? area.z0 : pit.z1, z1: side < 0 ? pit.z0 : area.z1 });
   }
-  b.floor('Meadow grass', pit, low, GRASS);
+  b.floor('Meadow grass', pit, low);
   const ways = new Set<Way>(['n', 's', ...(b.chance(0.5) ? ['e' as Way, 'w' as Way] : [])]);
   // Down to the middle is up to the edge.
   for (const side of sidesOf(pit, at)) if (ways.has(side.way)) b.stairs(side.x, side.z, FACES[side.way], BROAD, side.run, low, 0);
@@ -234,13 +233,13 @@ export const sunken: Kind = (b, area) => {
   fountain(b, x, z, low, 6);
   for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     bed(b, x + p * (wide(at) / 2 - 0.5), z + q * (deep(at) / 2 + 1), low);
-    if (b.chance(0.5)) b.tree(x + p * (wide(at) / 2 + 1.5), z + q * (deep(at) / 2 - 1.5), low, 0.9, b.pick(LEAVES));
+    if (b.chance(0.5)) b.tree(x + p * (wide(at) / 2 + 1.5), z + q * (deep(at) / 2 - 1.5), low, 0.9);
   }
   b.lamp(x + 4.2, z, low);
 };
 /** What is left of a hall. */
 export const ruin: Kind = (b, area) => {
-  b.floor(b.chance(0.5) ? 'Meadow grass' : 'Flagstone floor', area, 0, GRASS);
+  b.floor(b.chance(0.5) ? 'Meadow grass' : 'Flagstone floor', area);
   const { x, z } = middle(area);
   const at = inset(area, 1.5);
   for (const side of [-1, 1]) {
@@ -253,7 +252,7 @@ export const ruin: Kind = (b, area) => {
     const count = Math.max(1, Math.floor(long / 5));
     b.wall(x + (side * wide(at)) / 2, z + b.between(-1, 1) * (deep(at) - long) * 0.5, false, long, 0, b.between(5, 8), 0.9, Array.from({ length: count }, (_, k) => ({ along: ((k + 0.5) / count - 0.5) * long, width: 2.8, height: 3.9 })));
   }
-  if (b.chance(0.6)) b.tree(x, z + b.between(-3, 3), 0, 1.5, b.pick(LEAVES));
+  if (b.chance(0.6)) b.tree(x, z + b.between(-3, 3), 0, 1.5);
 };
 /** Shallow water to wade through, with stepping stones. */
 export const pond: Kind = (b, area) => {
@@ -273,9 +272,9 @@ export function basin(b: Builder, area: Area, rim: number) {
   }
 }
 export function isle(b: Builder, x: number, z: number, radius: number) {
-  b.shape('Meadow grass', new THREE.CylinderGeometry(radius * 0.94, radius, 0.6, 14).translate(x, -0.25, z), { tint: GRASS });
+  b.shape('Meadow grass', new THREE.CylinderGeometry(radius * 0.94, radius, 0.6, 14).translate(x, -0.25, z), { tint: b.grass });
   b.solid(x, z, radius * 1.5, radius * 1.5, -0.6, 0.05);
-  b.tree(x, z, 0, b.between(0.9, 1.4), b.pick(LEAVES));
+  b.tree(x, z, 0, b.between(0.9, 1.4));
 }
 
 export const KINDS: readonly [Kind, number][] = [[garden, 4], [copse, 3], [maze, 1.2], [cloister, 2], [rotunda, 1.8], [court, 2.2], [terrace, 1.8], [sunken, 1.4], [ruin, 1.6], [pond, 2]];

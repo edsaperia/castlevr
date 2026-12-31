@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 
 /** All that they need to know of the sky: `light` is how much of the day's there is. */
-export interface SkyUniforms { [name: string]: THREE.IUniform; time: { value: number }; horizon: { value: THREE.Color }; light: { value: number } }
+export interface SkyUniforms { [name: string]: THREE.IUniform; time: { value: number }; horizon: { value: THREE.Color }; light: { value: number }; /** From where to where things fade into the horizon, in grid units. */ fog: { value: THREE.Vector2 } }
 
 export const waterMaterial = (uniforms: SkyUniforms) => new THREE.ShaderMaterial({
   uniforms: { ...uniforms },
   vertexShader: 'varying vec3 at, n, where; void main() { at = position; n = normal; where = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform float time, light; uniform vec3 horizon; varying vec3 at, n, where;
+    uniform float time, light; uniform vec2 fog; uniform vec3 horizon; varying vec3 at, n, where;
     void main() {
       vec3 way = normalize(where - cameraPosition);
       vec2 p = at.xz * 3.0 + at.y * 2.0;
@@ -25,6 +25,7 @@ export const waterMaterial = (uniforms: SkyUniforms) => new THREE.ShaderMaterial
       float aside = (at.x + at.z) * 6.0;
       float streak = 0.5 + 0.2 * sin(aside * 1.7 + 0.8 * sin(down * 0.31)) + 0.16 * sin(aside * 4.3 + 1.1 * sin(down * 0.47 + aside * 0.2)) + 0.14 * sin(down * 1.3 + 3.0 * sin(aside * 0.9));
       colour = mix(colour, (horizon * 0.8 + 0.2) * (0.12 + 0.6 * light) * (0.55 + 0.45 * streak), steep * (0.45 + 0.4 * streak));
+      colour = mix(colour, horizon, smoothstep(fog.x, fog.y, length(where - cameraPosition)));
       gl_FragColor = vec4(colour, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -36,12 +37,13 @@ export const cloudsBelow = (uniforms: SkyUniforms) => new THREE.Mesh(new THREE.C
   uniforms: { ...uniforms, moved: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform float time, light; uniform vec3 horizon; uniform vec2 moved; varying vec3 at;
+    uniform float time, light; uniform vec3 horizon; uniform vec2 moved, fog; varying vec3 at;
     float puff(vec2 p) { return sin(p.x) * sin(p.y); }
     void main() {
       vec2 p = (at.xz + moved) * 0.05 + time * 0.01;
       float c = puff(p) * 0.5 + puff(p.yx * 2.3 + 1.7 + puff(p * 0.7)) * 0.3 + puff(p * 5.1 + 0.9 + puff(p * 1.9)) * 0.2;
       float far = smoothstep(60.0, 380.0, length(at.xz));
+      far = max(far, smoothstep(fog.x, fog.y, length(at.xz)));
       vec3 colour = mix(horizon * (0.72 + 0.4 * c), horizon, far) + (1.0 - far) * light * 0.1;
       gl_FragColor = vec4(colour, 1.0);
       #include <tonemapping_fragment>
@@ -53,12 +55,13 @@ export const cloudsBelow = (uniforms: SkyUniforms) => new THREE.Mesh(new THREE.C
 export const glassMaterial = (uniforms: SkyUniforms, map: THREE.Texture) => new THREE.ShaderMaterial({
   uniforms: { ...uniforms, map: { value: map } },
   side: THREE.DoubleSide,
-  vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  vertexShader: 'varying vec2 at; varying vec3 where; void main() { at = uv; where = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform float light; uniform sampler2D map; varying vec2 at;
+    uniform float light; uniform vec2 fog; uniform vec3 horizon; uniform sampler2D map; varying vec2 at; varying vec3 where;
     void main() {
       vec4 pane = texture2D(map, at);
       vec3 colour = pane.rgb * mix(vec3(0.05 + 0.3 * light), mix(vec3(0.8, 0.6, 0.4), vec3(1.3), light), pane.a);
+      colour = mix(colour, horizon, smoothstep(fog.x, fog.y, length(where - cameraPosition)));
       gl_FragColor = vec4(colour, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

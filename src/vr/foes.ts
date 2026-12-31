@@ -4,32 +4,82 @@ import { LABYRINTH } from '../maze/space';
 import { SIZES, spotBy, stepsFrom, type Place, type World } from '../maze/walking';
 import type { Rng } from '../rng';
 
-export const MOST_FOES = 3;
-/** Seconds before the first comes, and from then on between one and the next. */
+/** Seconds before the first comes. */
 const FIRST = 8;
-const NEXT = [3, 9] as const;
 /** They come from this many steps off, of a metre and a half each, and are lost when they are further than the last. */
 const COMES = [8, 26] as const;
 const LOST = 44;
 /** Nobody sees this far round from where they look, in a headset either. */
 const SEEN_WITHIN = (75 * Math.PI) / 180;
-/** They come up to `far`, and back away from whoever is nearer than `near`. */
-const KEEPS = { near: 10, far: 15 };
-/** Metres a second for one as tall as the player, and turns in a second. */
-const PACE = 0.8;
+/** Turns in a second. */
 const TURNS = 0.9;
 
-/** Seconds between shells, those that a gun glows before one, and what pulls a shell down: less than in life, so that it can be seen to come. */
-const RELOADS = [2.5, 4.5] as const;
-export const AIMS = 0.9;
-const FALLS = 5;
-const SHELL_PACE = 7.5;
-/** How near to where a shell lands is too near. */
-const BLAST = 1.7;
+/**
+ * What a mech shoots with. `shells` are lobbed at one's feet, and `bombs` too, which bounce before they burst; `bolts` go straight, and
+ * a `lance` very fast after a long aim, that shows; `rockets` and `orbs` come after one, the first fast and the second slow.
+ */
+export type Gun = 'shells' | 'minigun' | 'bolts' | 'bombs' | 'lance' | 'rockets' | 'orbs';
+/** How those of one faction fight. In metres and seconds. */
+export interface Ways {
+  /** Instead of shells: a mech with a minigun keeps that. */
+  gun: Gun;
+  /** So many shots at a time, and the seconds from one to the next: with 0, all at once and spread like a fan. */
+  volley: { many: number; apart: number };
+  /** Between one lot of shots and the next: a minigun rests by it too. */
+  reload: readonly [number, number];
+  /** How far they miss by, against the usual 1. */
+  error: number;
+  /** A second for one as tall as the player. */
+  pace: number;
+  /** They come up to `far`, and back away from whoever is nearer than `near`. */
+  keeps: { near: number; far: number };
+  /** Whether they go round whom they shoot at, and do not stand. */
+  strafes: boolean;
+  /** How many are about at once, and how long until one more comes. */
+  most: number;
+  next: readonly [number, number];
+  /** Which of their mechs they like to send. */
+  sends: 'any' | 'small' | 'large' | 'gunners';
+  /** The colour of their shots, if they have one of their own. */
+  hue?: number;
+}
+export const USUAL_WAYS: Ways = {
+  gun: 'shells', volley: { many: 1, apart: 0 }, reload: [2.5, 4.5], error: 1, pace: 0.8, keeps: { near: 10, far: 15 }, strafes: false, most: 3, next: [3, 9], sends: 'any',
+};
+
+/** What a gun's shots are like. */
+interface Shell {
+  /** Seconds that the gun glows before the first. */
+  aims: number;
+  pace: number;
+  /** What pulls it down: less than in life, so that it can be seen to come. */
+  falls: number;
+  /** How near to where it bursts is too near, if it does burst, and how thick it is itself. */
+  blast: number;
+  thick: number;
+  /** How fast it comes round after whom it is meant for, in a second. */
+  homes: number;
+  /** How far off the way that it is meant to go it may start, in turns, for an error of 1. */
+  strays: number;
+  lasts: number;
+}
+export const GUNS: Readonly<Record<Exclude<Gun, 'minigun'>, Shell>> = {
+  shells: { aims: 0.9, pace: 7.5, falls: 5, blast: 1.7, thick: 0.1, homes: 0, strays: 0, lasts: 8 },
+  bombs: { aims: 0.9, pace: 8, falls: 7, blast: 1.7, thick: 0.15, homes: 0, strays: 0, lasts: 3.4 },
+  bolts: { aims: 0.6, pace: 11, falls: 0, blast: 0, thick: 0.05, homes: 0, strays: 0.035, lasts: 4 },
+  lance: { aims: 1.8, pace: 42, falls: 0, blast: 0, thick: 0.05, homes: 0, strays: 0.006, lasts: 2 },
+  rockets: { aims: 1, pace: 8.5, falls: 0, blast: 1.4, thick: 0.1, homes: 0.55, strays: 0.12, lasts: 6 },
+  orbs: { aims: 1.2, pace: 4, falls: 0, blast: 1.1, thick: 0.4, homes: 0.4, strays: 0.06, lasts: 9 },
+};
+/** A lance's aim is held still for so long before it goes, so that whoever keeps moving is not there. */
+const HOLDS = 0.45;
+/** How far each of a fan is turned from the next. */
+const FAN = 0.13;
+/** What a bomb keeps of its pace as it bounces: up and down, and along. */
+const BOUNCES = { up: 0.55, along: 0.7 };
 /** Seconds that a minigun takes to spin up, those that it fires for, those that it rests, and how fast it comes round in a second. */
 export const SPINS = 1.8;
 const FIRES = 3;
-const RESTS = [2, 3.5] as const;
 const GUN_TURNS = 0.42;
 const EACH = 0.1;
 const BULLET_PACE = 20;
@@ -40,6 +90,11 @@ export const FALLS_APART = 1.8;
 
 export interface FoeKind { /** How tall it is, against the player. */ tall: number; /** How broad, against its own height. */ across: number; /** Where it shoots from, against its height, as it faces -z. */ muzzle: readonly number[]; gun: 'shells' | 'minigun' }
 export interface Foe {
+  /** How its faction fights. */
+  ways: Ways;
+  /** Shots left of its volley, and the way round that it goes. */
+  volley: number;
+  side: 1 | -1;
   kind: number;
   state: 'none' | 'walking' | 'broken';
   at: Place;
@@ -56,6 +111,8 @@ export interface Foe {
   /** The way that its gun points: as a turn, and up. */
   aim: number;
   up: number;
+  /** The turn from its gun right to the player, whom it stands a little aside of. */
+  line: number;
   /** The spots that it walks between. */
   from: number;
   to: number;
@@ -65,9 +122,9 @@ export interface Foe {
   /** How far it has still to fall, of those that drop out of the sky, in metres. */
   drop: number;
 }
-export interface Shot { kind: 'shell' | 'bullet'; at: Place; /** Metres a second. */ way: Place; left: number }
+export interface Shot { kind: Exclude<Gun, 'minigun'> | 'bullet'; at: Place; /** Metres a second. */ way: Place; left: number; hue?: number }
 export interface Player { /** Their eyes. */ eye: Place; /** The height of the floor that they stand on. */ floor: number; /** The way they look. */ look: Place }
-export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' | 'touches down'; foe: Foe } | { kind: 'lands' | 'pings' | 'hurts'; at: Place };
+export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' | 'touches down'; foe: Foe } | { kind: 'lands' | 'pings' | 'bounces' | 'hurts'; at: Place };
 
 const within = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(least, most));
 export const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -94,10 +151,11 @@ const LEFT_BEHIND = 18;
 
 export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = LABYRINTH) {
   let world = first;
+  let waysAt: ((at: Place) => Partial<Ways> | undefined) | undefined;
+  const waysOf = (at: Place): Ways => ({ ...USUAL_WAYS, ...waysAt?.(at) });
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const nowhere = () => ({ x: 0, y: 0, z: 0 });
-  // Of each kind one, of which three at the most are about.
-  const foes: Foe[] = kinds.map((_, kind) => ({ kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, from: 0, to: 0, broken: 0, blown: nowhere(), drop: 0 }));
+  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), drop: 0 }));
   const shots: Shot[] = [];
   let next = FIRST;
   /** How far every spot is from the player, for each size of mech: worked out again as they move on, one size at a time. */
@@ -125,11 +183,17 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
 
   function come(player: Player) {
     const absent = foes.filter(({ state }) => state === 'none');
-    if (!absent.length || foes.length - absent.length >= MOST_FOES) return;
+    const ways = waysOf(player.eye);
+    if (!absent.length || foes.length - absent.length >= ways.most) return;
     const tallest = world.tallest?.(player.eye) ?? Infinity;
-    const free = absent.filter(({ kind }) => kinds[kind].tall <= tallest);
+    const free = absent.filter(({ kind }) => kinds[kind].tall <= tallest).sort((a, b) => kinds[a.kind].tall - kinds[b.kind].tall);
     if (!free.length) return;
-    const foe = free[Math.floor(rng() * free.length)];
+    // A faction with a gun of its own seldom sends a mech that has another.
+    const isGunner = ({ kind }: Foe) => kinds[kind].gun === 'minigun';
+    const liked = ways.sends === 'gunners' ? free.filter(isGunner) : ways.gun !== 'shells' && rng() < 0.85 ? free.filter((one) => !isGunner(one)) : free;
+    const those = liked.length ? liked : free;
+    const draw = ways.sends === 'small' ? rng() ** 2.5 : ways.sends === 'large' ? 1 - rng() ** 2.5 : rng();
+    const foe = those[Math.min(those.length - 1, Math.floor(draw * those.length))];
     const height = kinds[foe.kind].tall * within(player.eye.y - player.floor + 0.12, 1.5, 2);
     const half = halfOf({ kind: foe.kind, height }, kinds);
     const size = sizeOf({ kind: foe.kind, height }, kinds);
@@ -142,8 +206,9 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       if (isWatched && !(world.isOpen && world.isUnderSky(at))) continue;
       const drop = isWatched ? DROPS : 0;
       const turn = Math.atan2(at.x - player.eye.x, at.z - player.eye.z);
-      Object.assign(foe, { state: 'walking', drop, at: { x: at.x, y: at.y + drop, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(RELOADS), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
-      next = between(NEXT);
+      const own = waysOf(at);
+      Object.assign(foe, { ways: own, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', drop, at: { x: at.x, y: at.y + drop, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
+      next = between(ways.next);
       return;
     }
     // Nowhere this time: it looks again soon.
@@ -151,12 +216,18 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   }
 
   /** The next spot to walk to, towards the player or away, or none that is better than here. */
-  function choose(foe: Foe, way: 'up' | 'back', player: Player): number {
+  function choose(foe: Foe, way: 'up' | 'back' | 'round', player: Player): number {
     const size = sizeOf(foe, kinds);
     const mine = steps[size];
     const half = halfOf(foe, kinds);
     const worth = (spot: number) => {
       const far = flat(world.spots[spot], player.eye);
+      if (way === 'round') {
+        const here = world.spots[foe.to];
+        const [x, z] = [here.x - player.eye.x, here.z - player.eye.z];
+        const aside = ((world.spots[spot].x - here.x) * z - (world.spots[spot].z - here.z) * x) / Math.max(1, Math.hypot(x, z));
+        return aside * foe.side - 0.6 * Math.abs(far - flat(here, player.eye));
+      }
       if (way === 'up') return -mine[spot] - 0.1 * far;
       // Away, but not where it could no longer see whom it shoots at, if it can help it.
       return mine[spot] + 0.8 * far + (world.canSee({ ...world.spots[spot], y: world.spots[spot].y + foe.height * 0.8 }, player.eye) ? 2.5 : 0);
@@ -190,9 +261,15 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     // It may see them over an edge that its gun is under, and then it comes on.
     const canShoot = sees && world.canSee(muzzleOf(foe, kinds), { ...eye, y: eye.y - 0.4 });
     const isFiring = foe.spun > SPINS;
-    const way = sees && away < KEEPS.near ? 'back' : !canShoot || away > KEEPS.far ? 'up' : undefined;
+    const { keeps, strafes, pace } = foe.ways;
+    const way = sees && away < keeps.near ? 'back' : !canShoot || away > keeps.far ? 'up' : strafes ? 'round' : undefined;
     let isBacking = false;
-    if (foe.from === foe.to && way && !isFiring) foe.to = choose(foe, way, player);
+    // Whoever aims a lance stands still for it.
+    const isAiming = foe.ways.gun === 'lance' && foe.heat > 0;
+    if (foe.from === foe.to && way && !isFiring && !isAiming) {
+      foe.to = choose(foe, way, player);
+      if (way === 'round' && foe.to === foe.from) foe.side = foe.side > 0 ? -1 : 1;
+    }
     const goal = world.spots[foe.to];
     const left = flat(goal, foe.at);
     const ahead = Math.atan2(foe.at.x - goal.x, foe.at.z - goal.z);
@@ -206,7 +283,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       isBacking = Math.abs(turned(ahead - foe.turn)) > Math.PI / 2;
       // Out of sight it turns first, and does not slide along.
       if (sees || Math.abs(gap) < 0.7) {
-        const far = Math.min(left, PACE * Math.sqrt(foe.height / 1.75) * (isFiring ? 0.35 : 1) * seconds);
+        const far = Math.min(left, pace * Math.sqrt(foe.height / 1.75) * (isFiring ? 0.35 : 1) * seconds);
         const part = far / left;
         foe.at = { x: foe.at.x + (goal.x - foe.at.x) * part, y: foe.at.y + (goal.y - foe.at.y) * part, z: foe.at.z + (goal.z - foe.at.z) * part };
         const before = Math.floor(foe.walked / strideOf(foe));
@@ -214,30 +291,56 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
         if (before !== Math.floor(foe.walked / strideOf(foe))) tell({ kind: 'steps', foe });
       }
     } else foe.from = foe.to;
-    (isGunner ? spray : lob)(foe, player, canShoot, seconds, tell);
+    (isGunner ? spray : shoot)(foe, player, canShoot, seconds, tell);
   }
 
-  function lob(foe: Foe, { eye, floor }: Player, sees: boolean, seconds: number, tell: (one: Happening) => void) {
-    foe.aim = foe.turn;
-    const isAimed = sees && Math.abs(turned(Math.atan2(foe.at.x - eye.x, foe.at.z - eye.z) - foe.turn)) < 0.6;
-    if (foe.reload > AIMS || isAimed) foe.reload -= seconds;
-    else foe.reload = AIMS;
-    foe.heat = within(1 - foe.reload / AIMS, 0, 1);
-    if (foe.reload > 0) return;
-    foe.reload = between(RELOADS);
-    const at = muzzleOf(foe, kinds);
-    // At the player's feet, where they are now: whoever walks on is not there when it lands.
-    const to = { x: eye.x + (rng() - 0.5) * 0.8, y: floor + 0.5, z: eye.z + (rng() - 0.5) * 0.8 };
-    const time = within(flat(at, to) / SHELL_PACE, 0.9, 2.6);
-    shots.push({ kind: 'shell', at, way: { x: (to.x - at.x) / time, y: (to.y - at.y) / time + (FALLS * time) / 2, z: (to.z - at.z) / time }, left: 8 });
+  function shoot(foe: Foe, { eye, floor }: Player, sees: boolean, seconds: number, tell: (one: Happening) => void) {
+    const { ways } = foe;
+    const gun = ways.gun === 'minigun' ? 'shells' : ways.gun;
+    const { aims, pace, falls, strays, lasts } = GUNS[gun];
+    const isHeld = gun === 'lance' && foe.reload < HOLDS && foe.volley === 0;
+    const from = muzzleOf(foe, kinds);
+    if (!isHeld) {
+      foe.aim = foe.turn;
+      foe.line = Math.atan2(from.x - eye.x, from.z - eye.z);
+      foe.up = Math.atan2(eye.y - 0.35 - from.y, Math.max(1, flat(from, eye)));
+    }
+    if (foe.volley === 0) {
+      const isAimed = isHeld || (sees && Math.abs(turned(Math.atan2(foe.at.x - eye.x, foe.at.z - eye.z) - foe.turn)) < 0.6);
+      if (foe.reload > aims || isAimed) foe.reload -= seconds;
+      else foe.reload = aims;
+      foe.heat = within(1 - foe.reload / aims, 0, 1);
+      if (foe.reload > 0) return;
+      foe.volley = ways.volley.many;
+    } else if ((foe.reload -= seconds) > 0) return;
+    const isFan = ways.volley.apart === 0;
+    const many = isFan ? foe.volley : 1;
+    for (let k = 0; k < many; k++) {
+      const shot: Shot = { kind: gun, at: { ...from }, way: { x: 0, y: 0, z: 0 }, left: lasts, hue: ways.hue };
+      if (falls) {
+        // At the player's feet, where they are now: whoever walks on is not there when it lands.
+        const wide = 0.8 * ways.error + (many > 1 ? 1.5 : 0);
+        const to = { x: eye.x + (rng() - 0.5) * wide, y: floor + 0.5, z: eye.z + (rng() - 0.5) * wide };
+        const time = within(flat(from, to) / pace, 0.9, 2.6);
+        shot.way = { x: (to.x - from.x) / time, y: (to.y - from.y) / time + (falls * time) / 2, z: (to.z - from.z) / time };
+      } else {
+        const turn = foe.line + (rng() - 0.5) * 2 * strays * ways.error + (k - (many - 1) / 2) * FAN;
+        const rise = foe.up + (rng() - 0.5) * strays * ways.error;
+        shot.way = { x: -Math.sin(turn) * Math.cos(rise) * pace, y: Math.sin(rise) * pace, z: -Math.cos(turn) * Math.cos(rise) * pace };
+      }
+      shots.push(shot);
+    }
     tell({ kind: 'shoots', foe });
+    foe.volley -= many;
+    foe.reload = foe.volley ? ways.volley.apart : between(ways.reload);
+    foe.heat = foe.volley ? 1 : 0;
   }
 
   function spray(foe: Foe, { eye }: Player, sees: boolean, seconds: number, tell: (one: Happening) => void) {
     foe.aim = foe.turn;
     if (foe.spun < 0) {
       foe.heat = Math.max(0, foe.heat - seconds);
-      if (sees && flat(foe.at, eye) < KEEPS.far + 6) foe.reload -= seconds;
+      if (sees && flat(foe.at, eye) < foe.ways.keeps.far + 6) foe.reload -= seconds;
       if (foe.reload > 0) return;
       foe.spun = 0;
       tell({ kind: 'spins', foe });
@@ -251,36 +354,65 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     if (foe.spun > SPINS) {
       const many = Math.floor((foe.spun - SPINS) / EACH) - Math.floor((Math.max(before, SPINS) - SPINS) / EACH);
       for (let k = 0; k < many; k++) {
-        const [turn, rise] = [foe.aim + (rng() - 0.5) * 0.05, foe.up + (rng() - 0.5) * 0.04];
-        shots.push({ kind: 'bullet', at: { ...from }, way: { x: -Math.sin(turn) * Math.cos(rise) * BULLET_PACE, y: Math.sin(rise) * BULLET_PACE, z: -Math.cos(turn) * Math.cos(rise) * BULLET_PACE }, left: 3 });
+        const [turn, rise] = [foe.aim + (rng() - 0.5) * 0.05 * foe.ways.error, foe.up + (rng() - 0.5) * 0.04 * foe.ways.error];
+        shots.push({ kind: 'bullet', at: { ...from }, way: { x: -Math.sin(turn) * Math.cos(rise) * BULLET_PACE, y: Math.sin(rise) * BULLET_PACE, z: -Math.cos(turn) * Math.cos(rise) * BULLET_PACE }, left: 3, hue: foe.ways.hue });
       }
       if (many) tell({ kind: 'fires', foe });
     }
     if (foe.spun > SPINS + FIRES) {
       foe.spun = -1;
-      foe.reload = between(RESTS);
+      foe.reload = between(foe.ways.reload) * 0.8;
     }
   }
 
+  /** Has a shot come round towards the player, by no more than it can. */
+  function home(shot: Shot, eye: Place, most: number) {
+    const to = { x: eye.x - shot.at.x, y: eye.y - 0.35 - shot.at.y, z: eye.z - shot.at.z };
+    const pace = Math.hypot(shot.way.x, shot.way.y, shot.way.z);
+    // What has gone by does not come back.
+    if (to.x * shot.way.x + to.y * shot.way.y + to.z * shot.way.z < 0) return;
+    const long = Math.hypot(to.x, to.y, to.z) || 1;
+    const next = { x: shot.way.x + (to.x / long) * pace * most, y: shot.way.y + (to.y / long) * pace * most, z: shot.way.z + (to.z / long) * pace * most };
+    const now = pace / (Math.hypot(next.x, next.y, next.z) || 1);
+    shot.way = { x: next.x * now, y: next.y * now, z: next.z * now };
+  }
   function fly(shot: Shot, { eye, floor }: Player, seconds: number, tell: (one: Happening) => void) {
+    const { falls, blast, thick, homes } = shot.kind === 'bullet' ? { falls: 0, blast: 0, thick: 0, homes: 0 } : GUNS[shot.kind];
     // In short steps, so that it goes through nothing.
-    const isShell = shot.kind === 'shell';
-    const each = isShell ? 0.02 : 0.012;
+    const each = shot.kind === 'lance' ? 0.006 : shot.kind === 'bullet' ? 0.012 : 0.02;
     const beside = (y: number) => y - within(y, floor, eye.y);
+    const farOf = () => Math.hypot(shot.at.x - eye.x, beside(shot.at.y), shot.at.z - eye.z);
+    if (homes) home(shot, eye, homes * seconds);
     for (let gone = 0; gone < seconds && shot.left > 0; gone += each) {
       const time = Math.min(each, seconds - gone);
-      if (isShell) shot.way = { ...shot.way, y: shot.way.y - FALLS * time };
-      shot.at = { x: shot.at.x + shot.way.x * time, y: shot.at.y + shot.way.y * time, z: shot.at.z + shot.way.z * time };
+      const before = shot.at;
+      if (falls) shot.way = { ...shot.way, y: shot.way.y - falls * time };
+      shot.at = { x: before.x + shot.way.x * time, y: before.y + shot.way.y * time, z: before.z + shot.way.z * time };
       const { x, y, z } = shot.at;
-      const near = Math.hypot(x - eye.x, beside(y), z - eye.z);
-      const hits = near < HITS_WITHIN + (isShell ? 0.1 : 0);
+      const hits = farOf() < HITS_WITHIN + thick;
       if (!hits && !world.isSolid(x, y, z)) continue;
+      if (!hits && shot.kind === 'bombs') {
+        // Off whatever is in its way, by the way that it cannot go on.
+        const [isLow, isAside, isAlong] = [world.isSolid(before.x, y, before.z), world.isSolid(x, before.y, before.z), world.isSolid(before.x, before.y, z)];
+        const { up, along } = BOUNCES;
+        const { way } = shot;
+        shot.at = before;
+        shot.way = { x: way.x * (isAside ? -along : isLow ? along : 1), y: way.y * (isLow || (!isAside && !isAlong) ? -up : 1), z: way.z * (isAlong ? -along : isLow ? along : 1) };
+        if (Math.abs(way.y) > 0.8) tell({ kind: 'bounces', at: before });
+        continue;
+      }
       shot.left = 0;
-      if (isShell) tell({ kind: 'lands', at: shot.at });
-      if (hits || (isShell && near < BLAST)) tell({ kind: 'hurts', at: shot.at });
-      else if (!isShell) tell({ kind: 'pings', at: shot.at });
+      if (blast) tell({ kind: 'lands', at: shot.at });
+      if (hits || (blast && farOf() < blast)) tell({ kind: 'hurts', at: shot.at });
+      else if (!blast) tell({ kind: 'pings', at: shot.at });
     }
+    if (shot.left <= 0) return;
     shot.left -= seconds;
+    // Its time is up in the air: what can burst does.
+    if (shot.left <= 0 && blast) {
+      tell({ kind: 'lands', at: shot.at });
+      if (farOf() < blast) tell({ kind: 'hurts', at: shot.at });
+    }
   }
 
   return {
@@ -301,8 +433,9 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       return told;
     },
     /** Takes them to another world, and sends away those that were about. */
-    enter(next: World) {
+    enter(next: World, ways?: (at: Place) => Partial<Ways> | undefined) {
       world = next;
+      waysAt = ways;
       this.clear();
       steps.length = 0;
       sinceLooked = Infinity;
@@ -316,7 +449,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     clear() {
       for (const foe of foes) foe.state = 'none';
       shots.length = 0;
-      next = NEXT[0];
+      next = USUAL_WAYS.next[0];
     },
     /** The first that a bolt would hit, and where along it: a little beside will do. */
     hitBy(from: Place, way: Place): { foe: Foe; far: number } | undefined {

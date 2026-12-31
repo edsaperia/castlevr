@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName } from '../materials/library';
 import type { Place } from '../maze/walking';
-import { shaded, stoneMaterial } from '../maze/stone';
+import { setSnow, shaded, stoneMaterial } from '../maze/stone';
 import { cloudsBelow, glassMaterial, waterMaterial, type SkyUniforms } from '../maze/waters';
 import { flowerMaterial } from '../props/flowerMaterial';
 import { createRng } from '../rng';
@@ -12,10 +12,12 @@ import { deriveSeed } from '../materials/noise';
 import type { FireSpot, LampSite } from '../vr/lamps';
 import type { Loot, Piece } from '../vr/loot';
 import { factionOf } from './factions';
+import { createHouseSets, HOUSE_STONED } from './houseSets';
+import { boundsOf, landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
-import { AHEAD, BEHIND, castlePart, fitWidth, STRIP } from './settings';
+import { AHEAD, BEHIND, castlePart, fitWidth, STRIP, stretchOf } from './settings';
 import { createBridgeWorld, DEEP, numberAt, START, startOf, widthOf } from './world';
 
 const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
@@ -34,13 +36,15 @@ interface Shown { group: THREE.Group; fine: { mesh: THREE.Mesh; strip: number }[
 
 export type Bridge = ReturnType<typeof createBridge>;
 
-export function createBridge(library: MaterialLibrary, kinds: number) {
+export function createBridge(library: MaterialLibrary, kinds: number, send: (texture: THREE.Texture) => void) {
   const object = new THREE.Group();
   object.name = 'endless bridge';
   /** What throws its shadows: seen only while those are drawn. */
   const casters = new THREE.Group();
   const casterMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  const uniforms: SkyUniforms = { time: { value: 0 }, horizon: { value: new THREE.Color() }, light: { value: 1 } };
+  const uniforms: SkyUniforms = { time: { value: 0 }, horizon: { value: new THREE.Color() }, light: { value: 1 }, fog: { value: new THREE.Vector2(1e5, 1e6) } };
+  const houses = createHouseSets(library, send);
+  const isStoned = (name: Lot['name']): name is MaterialName => (HOUSE_STONED as readonly string[]).includes(name);
   const water = Object.assign(waterMaterial(uniforms), { side: THREE.DoubleSide });
   // Painted on a thread of its own, while the page starts.
   const sheet = new THREE.DataTexture(new Uint8Array([90, 80, 70, 120]), 1, 1);
@@ -61,21 +65,26 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
   sea.renderOrder = 0.5;
   sea.frustumCulled = false;
   object.add(sea);
-  const spans: Spans = Object.fromEntries(NAMES.map((name) => [name, library.span(name)]));
-  const materialOf = (name: Lot['name']) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : stoneMaterial(library, name));
+  const spans: Spans = { ...Object.fromEntries(NAMES.map((name) => [name, library.span(name)])), Dyed: library.span('Carved stone') };
+  const materialOf = (name: Lot['name'], stretch: number) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : name === 'Dyed' ? stoneMaterial(library, 'Carved stone') : stoneMaterial(isStoned(name) ? houses.libraryOf(stretch) : library, name));
   // One speck of everything goes through the graphics chip before anybody plays, for its shaders and pictures to be there.
   const speck = new THREE.BufferGeometry();
   for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) speck.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(3 * size), size));
   speck.setAttribute('shade', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
   const warmth = new THREE.Group();
-  for (const name of [...NAMES, 'Water', 'Flowers', 'Glass', 'Cloth'] as const) {
-    const mesh = new THREE.Mesh(speck, materialOf(name));
-    mesh.receiveShadow = name !== 'Water' && name !== 'Glass';
-    mesh.frustumCulled = false;
-    warmth.add(mesh);
+  for (const name of [...NAMES, 'Dyed', 'Water', 'Flowers', 'Glass', 'Cloth'] as const) {
+    for (const set of isStoned(name) ? [0, 1] : [0]) {
+      const mesh = new THREE.Mesh(speck, materialOf(name, set));
+      mesh.receiveShadow = name !== 'Water' && name !== 'Glass';
+      mesh.frustumCulled = false;
+      warmth.add(mesh);
+    }
   }
 
   const bridge = createBridgeWorld();
+  const houseOf = (stretch: number) => landOf(seed, stretch).house;
+  /** Whether a land's stone is ready to be shown. */
+  const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(number) !== stretch && stretchOf(number) % 2 === stretch % 2));
   const shown = new Map<number, Shown>();
   let worker: Worker | undefined;
   /** Tells what was asked for before everything was built anew from what is wanted now. */
@@ -117,7 +126,7 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
     group.position.set(0, metres(RISES.from), metres(startOf(made.number)));
     const fine: Shown['fine'] = [];
     const waiting = made.lots.map((lot) => {
-      const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name));
+      const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name, stretchOf(made.number)));
       mesh.name = `${made.number} ${lot.name}`;
       mesh.receiveShadow = lot.name !== 'Water' && lot.name !== 'Glass';
       mesh.matrixAutoUpdate = false;
@@ -203,6 +212,9 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
       }
       return floors;
     },
+    /** What the sky is like on a section, and what the land there is. */
+    skyOn: (number: number) => skyOn(seed, number),
+    topAt: bridge.topAt,
     factionAt: ({ z }: Place) => factionOf(seed, numberAt(z)),
     /** Which section somebody is on, how far they have come, in metres, and how far they ever got this time. */
     numberAt: ({ z }: Place) => Math.max(0, numberAt(z)),
@@ -229,7 +241,7 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
       for (const number of [...shown.keys()]) drop(number);
     },
     /** Whether enough of it stands to walk on. */
-    isReady: () => [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
+    isReady: () => isDressed(stretchOf(from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
     /** Builds and drops, for a player who is here, or who is about to be. It gives the sections that are gone. */
     keep(here: number): boolean {
       let isGone = false;
@@ -241,15 +253,28 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
       }
       const next = missing(here);
       if (next !== undefined && asked === undefined) ask(next);
-      const made = ready.shift();
-      if (made && !shown.has(made.number)) show(made);
+      houses.pass();
+      // The stone of the land that the player is in, and then of the next.
+      if (isDressed(stretchOf(here))) isDressed(stretchOf(here) + 1);
+      if (ready.length && isDressed(stretchOf(ready[0].number))) {
+        const made = ready.shift()!;
+        if (!shown.has(made.number)) show(made);
+      }
       return isGone;
     },
     /** `eye` is where the player looks from, in metres. */
-    draw(seconds: number, passed: number, eye: Place, sky: { horizon: THREE.Color; light: number }) {
+    draw(seconds: number, passed: number, eye: Place, sky: { horizon: THREE.Color; light: number; fog: { near: number; far: number } }) {
       uniforms.time.value = seconds;
       uniforms.horizon.value.copy(sky.horizon);
       uniforms.light.value = sky.light;
+      uniforms.fog.value.set(sky.fog.near, sky.fog.far);
+      const here = Math.max(0, numberAt(eye.z));
+      const winter = [here - 2, here, here + AHEAD + 1].map(stretchOf).find((stretch) => landOf(seed, stretch).season === 'winter');
+      if (winter === undefined) setSnow(0, 0);
+      else {
+        const [first, past] = boundsOf(winter);
+        setSnow(metres(startOf(past)), metres(startOf(first)));
+      }
       farthest = Math.max(farthest, Math.round(START - eye.z));
       sea.position.x = metres(eye.x);
       sea.position.z = metres(eye.z);

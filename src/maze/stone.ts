@@ -13,6 +13,10 @@ import { weld } from './weld';
 const inside = { value: 0.1 };
 export const setInside = (share: number) => { inside.value = share; };
 
+/** Where snow lies: from the first of these to the second along z, in grid units. Nowhere, to begin with. */
+const snowy = { value: new THREE.Vector2(0, 0) };
+export const setSnow = (from: number, to: number) => { snowy.value.set(from, to); };
+
 /** Has a material take only its share of the light from all round: each corner's own, or `sky` for all of it, from 0 to 1. `open` is
  * GLSL that says, from `vPlace` in grid units, what is outdoors after all. */
 export function shaded<T extends THREE.Material>(material: T, sky?: { value: number }, open?: string): T {
@@ -27,12 +31,20 @@ export function shaded<T extends THREE.Material>(material: T, sky?: { value: num
         .replace('#include <project_vertex>', '#include <project_vertex>\nvPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     }
     else {
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 shade;\nvarying vec4 vShade;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = shade;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vShade.rgb;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 shade;\nvarying vec4 vShade;\nuniform vec2 snowy;\nvarying vec3 vSnow;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vShade = shade;
+          // Wherever it can fall and lie: on what faces up, under the sky.
+          vSnow = (modelMatrix * vec4(position, 1.0)).xyz;
+          vSnow.y = smoothstep(0.3, 0.75, normal.y) * smoothstep(0.55, 0.9, shade.a) * smoothstep(snowy.x, snowy.x + 3.0, vSnow.z) * (1.0 - smoothstep(snowy.y - 3.0, snowy.y, vSnow.z));`);
+      shader.uniforms.snowy = snowy;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        // Thin in places, by the stone under it and by slow waves.
+        float bare = dot(diffuseColor.rgb, vec3(0.33)) * 0.5 + 0.13 * (sin(vSnow.x * 0.9 + 1.3 * sin(vSnow.z * 0.37)) + sin(vSnow.z * 1.1 + 1.7 * sin(vSnow.x * 0.43)));
+        diffuseColor.rgb = mix(diffuseColor.rgb * vShade.rgb, vec3(0.8, 0.85, 0.93), smoothstep(0.3, 0.6, vSnow.y - bare * 0.55));`);
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float inside;\n${sky ? `uniform float skyShare;${open ? '\nvarying vec3 vPlace;' : ''}` : 'varying vec4 vShade;'}`)
+      .replace('#include <common>', `#include <common>\nuniform float inside;\n${sky ? `uniform float skyShare;${open ? '\nvarying vec3 vPlace;' : ''}` : 'varying vec4 vShade;\nvarying vec3 vSnow;'}`)
       .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\nirradiance *= mix(inside, 1.0, ${sky ? (open ? `max(skyShare, ${open})` : 'skyShare') : 'vShade.a'});`);
   };
   material.customProgramCacheKey = () => `${key} shaded ${sky ? `whole ${open ?? ''}` : 'corners'}`;

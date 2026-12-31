@@ -441,7 +441,8 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
   const time = { value: 0 };
   const horizon = { value: new THREE.Color() };
   const light = { value: 1 };
-  const still = waterMaterial({ time, horizon, light });
+  const fog = { value: new THREE.Vector2(1e5, 1e6) };
+  const still = waterMaterial({ time, horizon, light, fog });
   for (const shape of waters) {
     for (const attribute of Object.keys(shape.attributes)) if (attribute !== 'position' && attribute !== 'normal') shape.deleteAttribute(attribute);
     const water = new THREE.Mesh(shape.scale(metres(1), metres(1), metres(1)), still);
@@ -449,7 +450,7 @@ export function buildMaze(library: MaterialLibrary, glazier: Glazier): Maze {
     object.add(water);
   }
   // Clouds, for the world to stand on.
-  const sea = cloudsBelow({ time, horizon, light });
+  const sea = cloudsBelow({ time, horizon, light, fog });
   sea.position.y = metres(-15);
   sea.name = 'clouds below';
   // After all that stands before it.

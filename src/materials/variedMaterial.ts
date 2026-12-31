@@ -59,11 +59,11 @@ const PATCHES_FRAGMENT = `
 
 const PATCHES_NORMAL = 'mix(textureGrad(normalMap, vNormalMapUv + patchA, acrossMap, upMap), textureGrad(normalMap, vNormalMapUv + patchB, acrossMap, upMap), patchShare)';
 
-interface ToneUniforms { texture: THREE.DataTexture; lightness: THREE.Vector3; hue: THREE.Vector3 }
+export interface ToneUniforms { texture: THREE.DataTexture; lightness: THREE.Vector3; hue: THREE.Vector3 }
 const toneUniforms = new WeakMap<Tones, ToneUniforms>();
 
 /** One picture for each surface's tones, and how strong they are, shared by every material that shows it. */
-function uniformsOf(tones: Tones): ToneUniforms {
+export function uniformsOf(tones: Tones): ToneUniforms {
   let own = toneUniforms.get(tones);
   if (!own) {
     const texture = new THREE.DataTexture(new Uint8Array(tones.patterns.buffer as ArrayBuffer), tones.size, tones.size);

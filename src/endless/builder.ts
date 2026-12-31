@@ -10,6 +10,8 @@ import { pointedArch, slab } from '../props/arches';
 import { gardenShapes } from '../props/garden';
 import { box, turned } from '../props/parts';
 import type { Rng } from '../rng';
+import type { Season } from '../sky/settings';
+import { seasonShift } from '../materials/flowers';
 import { SHEET, type Spot2 } from './pictures';
 import { LENGTH, STRIP } from './settings';
 import { METRES_PER_UNIT, metres } from '../scale';
@@ -26,9 +28,18 @@ export const THICK = 4;
 export const PARAPET = { high: 1.15, thick: 0.45 };
 /** How far down the piers go, into the clouds. */
 export const DOWN = -78;
-export const STONES: Rgb[] = [[1, 0.95, 0.86], [0.93, 0.9, 0.95], [1, 0.88, 0.76], [0.86, 0.92, 0.9], [0.98, 0.98, 0.98], [0.94, 0.84, 0.8]];
+const WHITE: Rgb = [1, 1, 1];
 /** Leaves are pale stone, dyed: near enough, from as near as one gets to them. */
-export const LEAVES: Rgb[] = [[0.2, 0.36, 0.07], [0.12, 0.28, 0.08], [0.36, 0.42, 0.08], [0.72, 0.4, 0.07], [0.7, 0.24, 0.05], [0.5, 0.09, 0.05]];
+/** The crowns of trees and the grass, by the season: in winter those trees that keep their needles, and the rest are bare. */
+export const LEAVES: Readonly<Record<Season, readonly Rgb[]>> = {
+  spring: [[0.32, 0.5, 0.1], [0.24, 0.42, 0.1], [0.42, 0.52, 0.12], [0.98, 0.6, 0.72], [0.98, 0.86, 0.9]],
+  summer: [[0.2, 0.36, 0.07], [0.12, 0.28, 0.08], [0.16, 0.34, 0.12], [0.3, 0.4, 0.08]],
+  autumn: [[0.36, 0.42, 0.08], [0.72, 0.4, 0.07], [0.7, 0.24, 0.05], [0.5, 0.09, 0.05], [0.8, 0.55, 0.1]],
+  winter: [[0.1, 0.2, 0.12], [0.14, 0.22, 0.12]],
+};
+export const GRASS: Readonly<Record<Season, Rgb>> = { spring: [0.94, 1, 0.75], summer: [1, 1, 0.9], autumn: [1, 0.84, 0.58], winter: [0.82, 0.8, 0.68] };
+/** How many trees are bare in winter. */
+const BARE = 0.6;
 export const IRON: Rgb = [0.4, 0.4, 0.45];
 export const VERDIGRIS: Rgb = [0.3, 0.62, 0.5];
 
@@ -52,14 +63,17 @@ export class Builder {
   readonly glass: THREE.BufferGeometry[] = [];
   readonly mason: Mason;
 
-  constructor(readonly rng: Rng, readonly tint: Rgb, spans: (name: MaterialName) => number) {
+  /** `rubble` is the colour of the rough stone: the other kinds are painted in their castle's own. */
+  constructor(readonly rng: Rng, readonly rubble: Rgb, spans: (name: MaterialName) => number, readonly season: Season = 'summer') {
     this.mason = new Mason({ span: spans }, 36);
   }
+  get grass(): Rgb { return GRASS[this.season]; }
   between(least: number, most: number) { return least + this.rng() * (most - least); }
   pick<T>(list: readonly T[]): T { return list[Math.floor(this.rng() * list.length)]; }
   chance(share: number) { return this.rng() < share; }
 
-  shape(name: MaterialName, geometry: THREE.BufferGeometry, { tint = this.tint, sky = 1, shadow = true, isFine = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean } = {}) {
+  /** `Dyed` is pale and even, in no house's own stone: for leaves, wax and cloth. */
+  shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean } = {}) {
     // What is fine goes in strips from side to side, for only the near ones to be drawn.
     let strip = '';
     if (isFine) {
@@ -67,7 +81,7 @@ export class Builder {
       const { min, max } = geometry.boundingBox!;
       strip = String(Math.min(LENGTH / STRIP - 1, Math.max(0, Math.floor(-(min.z + max.z) / 2 / STRIP))));
     }
-    this.mason.add(strip, name, geometry, tint, sky, shadow);
+    this.mason.add(strip, name as MaterialName, geometry, tint, sky, shadow);
   }
   solid(x: number, z: number, across: number, along: number, y0: number, y1: number, more: Partial<Solid> = {}) {
     this.solids.push({ x0: x - across / 2, x1: x + across / 2, y0, y1, z0: z - along / 2, z1: z + along / 2, ...more });
@@ -78,10 +92,12 @@ export class Builder {
     this.solid(x, z, across, along, y0, y1);
   }
   /** A floor, as thick as the bridge. */
-  floor(name: MaterialName, area: Area, y = 0, tint = this.tint, sky = 1) {
+  floor(name: MaterialName, area: Area, y = 0, tint = name === 'Meadow grass' ? this.grass : WHITE, sky = 1) {
     if (wide(area) < 0.05 || deep(area) < 0.05) return;
     const { x, z } = middle(area);
     this.block(name, x, z, wide(area), deep(area), -THICK, y, { tint, sky, shadow: y > 0.5 });
+    // A lip right under it, which shows in the hairline gaps between floors in place of their dark sides.
+    this.shape(name, new THREE.PlaneGeometry(wide(area) + 0.04, deep(area) + 0.04).rotateX(-Math.PI / 2).translate(x, y - 0.012, z), { tint, sky, shadow: false });
   }
   /** Steps that rise towards `way`, from the middle of their run. */
   stairs(x: number, z: number, way: Way, broad: number, run: number, y0: number, y1: number) {
@@ -107,8 +123,13 @@ export class Builder {
     for (const [name, shape] of gardenShapes({ ...model, width: metres(model.width), height: metres(model.height) })) {
       shape.rotateY(turn).scale(METRES_PER_UNIT, METRES_PER_UNIT, METRES_PER_UNIT).translate(x, y, z);
       if (name === 'Water') this.water(shape);
-      else if (name === 'Flowers') this.flowers.push(shape.scale(metres(1), metres(1), metres(1)));
-      else this.shape(name, shape, { tint: name === 'Carved stone' ? this.tint : [1, 1, 1] });
+      else if (name === 'Flowers') {
+        // The material shows summer's row of the picture.
+        const uv = shape.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setY(k, uv.getY(k) + seasonShift(this.season) - seasonShift('summer'));
+        this.flowers.push(shape.scale(metres(1), metres(1), metres(1)));
+      }
+      else this.shape(name, shape, { tint: name === 'Box hedge' ? this.grass : WHITE });
     }
     if (high > 0.3) this.solid(x, z, reach, reach, y, y + high);
   }
@@ -153,10 +174,18 @@ export class Builder {
   }
   pool({ x0, x1, z0, z1 }: Area, y: number) { this.water(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2)); }
 
-  tree(x: number, z: number, y: number, size: number, tint: Rgb) {
+  tree(x: number, z: number, y: number, size: number, tint: Rgb = this.pick(LEAVES[this.season])) {
     const high = 2.6 * size;
+    const isBare = this.season === 'winter' && this.chance(BARE);
     this.shape('Rough timber', new THREE.CylinderGeometry(0.14 * size, 0.26 * size, high + 0.8, 7).translate(x, y + (high + 0.8) / 2, z), { tint: [0.85, 0.75, 0.65] });
-    const blobs = 4;
+    if (isBare) {
+      for (let k = 0; k < 9; k++) {
+        const [angle, lean, long] = [k * 2.4 + this.between(0, 0.8), this.between(0.35, 1), this.between(1.5, 2.4) * size];
+        const branch = new THREE.CylinderGeometry(0.02 * size, 0.09 * size, long, 4).translate(0, long / 2, 0).rotateZ(-lean).rotateY(angle);
+        this.shape('Rough timber', branch.translate(x, y + high * (0.72 + 0.045 * k), z), { tint: [0.85, 0.75, 0.65], isFine: k % 3 > 0 });
+      }
+    }
+    const blobs = isBare ? 0 : 4;
     for (let k = 0; k < blobs; k++) {
       const [angle, out] = [this.between(0, 1) + (k / (blobs - 1)) * 2 * Math.PI, k ? 0.85 * size : 0];
       const r = (k ? this.between(0.85, 1.2) : 1.45) * size;
@@ -170,7 +199,7 @@ export class Builder {
         places.setXYZ(n, a * swell, b * swell * 0.85, c * swell);
       }
       crown.computeVertexNormals();
-      this.shape('Carved stone', crown.translate(x + out * Math.cos(angle), y + high + (k ? this.between(0.2, 1) : 1.3) * size, z + out * Math.sin(angle)), { tint, sky: 0.9 });
+      this.shape('Dyed', crown.translate(x + out * Math.cos(angle), y + high + (k ? this.between(0.2, 1) : 1.3) * size, z + out * Math.sin(angle)), { tint, sky: 0.9 });
     }
     this.solid(x, z, 0.5 * size, 0.5 * size, y, y + high);
   }

@@ -37,6 +37,6 @@ export function furnish(b: Builder, prop: THREE.Object3D, x: number, y: number, 
     const { name } = part.material as THREE.Material;
     const dye = DYED[name];
     const shape = (part.geometry as THREE.BufferGeometry).clone().applyMatrix4(part.matrixWorld);
-    b.shape(dye ? 'Carved stone' : name as MaterialName, shape, { tint: dye ?? (name === 'Rough timber' ? [1, 0.92, 0.84] : [1, 1, 1]), sky, shadow: false, isFine: true });
+    b.shape(dye ? 'Dyed' : name as MaterialName, shape, { tint: dye ?? (name === 'Rough timber' ? [1, 0.92, 0.84] : [1, 1, 1]), sky, shadow: false, isFine: true });
   });
 }

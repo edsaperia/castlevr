@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { canSee, SPOTS, standAt } from '../src/maze/space';
+import { FACTIONS } from '../src/endless/factions';
+import { LABYRINTH } from '../src/maze/space';
 import { createRng } from '../src/rng';
-import { createFoes, FALLS_APART, MOST_FOES, SPINS, type FoeKind, type Player } from '../src/vr/foes';
+import { createFoes, FALLS_APART, SPINS, USUAL_WAYS, type FoeKind, type Player } from '../src/vr/foes';
 import { createLoot, PIECES } from '../src/vr/loot';
 
 const KINDS: FoeKind[] = [1, 1.25, 1.5, 1.85, 2.35].map((tall, k) => ({ tall, across: 0.7, muzzle: [0.2, 0.6, -0.3], gun: k % 2 ? 'minigun' : 'shells' }));
@@ -9,6 +11,8 @@ const at = (x: number, z: number, floor = 0, look = { x: 0, y: 0, z: -1 }): Play
 /** In the church, the fountain court, the red forest, the great hall, on the west cloister's roof, on a high bridge, and in the ruin. */
 const spots = [at(0, -8), at(-12, -66), at(-48, -66), at(0, 42), at(-36, -24, 6), at(-24, -24, 12), at(48, 42)];
 const TIME = 1 / 30;
+
+const { most: MOST_FOES } = USUAL_WAYS;
 
 describe('the mechs', () => {
   it('come out of view, three at the most, none smaller than the player, and stay where they can stand', () => {
@@ -43,6 +47,39 @@ describe('the mechs', () => {
       expect((told.get('shoots') ?? 0) + (told.get('spins') ?? 0), `${seed}`).toBeGreaterThan(3);
       expect(told.get('hurts') ?? 0, `${seed}`).toBeGreaterThan(0);
     }
+  });
+
+  it.each(FACTIONS)('fight in the way of the $name: they find the player, shoot, hit one who stands still, and keep to their numbers', ({ ways }) => {
+    const [told, guns] = [new Map<string, number>(), new Set<string>()];
+    let most = 0;
+    const isDone = () => most === (ways.most ?? MOST_FOES) && told.has('hurts') && (!ways.gun || guns.has(ways.gun));
+    for (let seed = 1; seed <= 3 && !isDone(); seed++) {
+      const all = createFoes(createRng(seed), [...KINDS, ...KINDS.slice(0, 3)]);
+      all.enter(LABYRINTH, () => ways);
+      for (let k = 0; k < 90 / TIME; k++) {
+        for (const { kind } of all.pass(TIME, spots[1])) told.set(kind, (told.get(kind) ?? 0) + 1);
+        for (const { kind } of all.shots) guns.add(kind);
+        most = Math.max(most, all.foes.filter(({ state }) => state !== 'none').length);
+        expect(all.shots.length).toBeLessThan(120);
+      }
+    }
+    expect(most).toBe(ways.most ?? MOST_FOES);
+    expect(told.get('hurts') ?? 0).toBeGreaterThan(0);
+    if (ways.gun) expect(guns).toContain(ways.gun);
+  });
+
+  it('miss one who keeps on the move, with a lance', () => {
+    const player = at(0, -8);
+    const all = createFoes(createRng(5), KINDS);
+    const { foes, pass } = all;
+    all.enter(LABYRINTH, () => ({ gun: 'lance' }));
+    pass(TIME, player);
+    const spot = SPOTS.findIndex(({ x, y, z }) => x === 0 && y === 0 && z === -19.5);
+    Object.assign(foes[0], { ways: { ...USUAL_WAYS, gun: 'lance' }, state: 'walking', at: { ...SPOTS[spot] }, from: spot, to: spot, height: 1.75, reload: 1.8, turn: Math.atan2(0, -11.5) });
+    const told: string[] = [];
+    for (let k = 1; k < 2.6 / TIME; k++) told.push(...pass(TIME, { ...player, eye: { ...player.eye, x: Math.min(5, k * TIME * 2.4) } }).map(({ kind }) => kind));
+    expect(told).toContain('shoots');
+    expect(told).not.toContain('hurts');
   });
 
   it('back away from whoever comes near them', () => {

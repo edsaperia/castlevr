@@ -155,9 +155,9 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
 
 /** Builds for both sections, and hands on what stands on one of them. */
 class Half extends Builder {
-  constructor(private readonly to: Builder, rng: Rng, private readonly part: number) { super(rng, to.tint, () => 1); }
+  constructor(private readonly to: Builder, rng: Rng, private readonly part: number) { super(rng, to.rubble, () => 1, to.season); }
   private isMine(z: number) { return Math.min(CASTLE.long - 1, Math.max(0, Math.floor(-z / LENGTH))) === this.part; }
-  override shape(name: MaterialName, geometry: THREE.BufferGeometry, look: Parameters<Builder['shape']>[2] = {}) {
+  override shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, look: Parameters<Builder['shape']>[2] = {}) {
     geometry.computeBoundingBox();
     const { min, max } = geometry.boundingBox!;
     if (this.isMine((min.z + max.z) / 2 - 0.001)) this.to.shape(name, geometry.translate(0, 0, this.part * LENGTH), look);
@@ -315,8 +315,9 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     const [i, j] = [room.i0 + (k % (room.i1 - room.i0)), room.j0 + Math.floor(k / (room.i1 - room.i0))];
     return { i, j, area: areaOf({ i0: i, i1: i + 1, j0: j, j1: j + 1 }) };
   });
-  const DYES: Rgb[] = [b.tint, [1, 0.86, 0.74], [0.82, 0.9, 1], [0.9, 0.97, 0.86], [1, 0.93, 0.78]];
-  const tints = new Map(rooms.map((room) => [room, room.kind === 'court' ? b.tint : b.pick(DYES)]));
+  const WHITE: Rgb = [1, 1, 1];
+  const DYES: Rgb[] = [WHITE, [1, 0.86, 0.74], [0.82, 0.9, 1], [0.9, 0.97, 0.86], [1, 0.93, 0.78]];
+  const tints = new Map(rooms.map((room) => [room, room.kind === 'court' ? WHITE : b.pick(DYES)]));
   /** What gets in through the windows. */
   const skyIn = (room: Room | undefined) => (!room || room.kind === 'court' ? 1 : room.floor < 0 ? 0.1 : room.top > 3 ? 0.22 : 0.16);
 
@@ -617,7 +618,7 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
   }
 
   // ---------------------------------------------------------------- what is seen from far off
-  const roofDye = b.pick<Rgb>([[1, 1, 1], [0.75, 0.9, 1], [1, 0.75, 0.62], [0.72, 1, 0.86]]);
+  const roofDye = WHITE;
   /** Flat on each of its sides. */
   const faceted = (shape: THREE.BufferGeometry) => { const own = shape.index ? shape.toNonIndexed() : shape; own.computeVertexNormals(); return own; };
   const EIGHTH = Math.PI / 8;
