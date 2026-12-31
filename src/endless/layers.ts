@@ -12,9 +12,11 @@ const APART = { metres: 0.003, steps: 2 };
 
 export const rankOf = (name: Lot['name']): number => { const rank = RANKS.findIndex((names) => names.includes(name)); return (rank < 0 ? 5 : rank) - USUAL; };
 export const layerOf = (name: Lot['name']) => ({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -APART.steps * rankOf(name) });
+/** How much thicker its shapes are, in metres. */
+export const thicknessOf = (name: Lot['name']): number => APART.metres * (rankOf(name) + USUAL);
 /** Makes a shape thicker by its rank, in metres. Its faces go outwards, and its corners so far that they stay closed. */
 export function laid(name: Lot['name'], shape: THREE.BufferGeometry): THREE.BufferGeometry {
-  const by = APART.metres * (rankOf(name) + USUAL);
+  const by = thicknessOf(name);
   const { position, normal } = shape.attributes;
   if (!by || !normal) return shape;
   const corners = new Map<string, number[]>();

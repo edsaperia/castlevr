@@ -1,5 +1,5 @@
 // What everything on the endless bridge is put together from: stone that is there to be seen and to be run into. In metres.
-import { laid } from './layers';
+import { laid, thicknessOf } from './layers';
 import * as THREE from 'three';
 import type { GardenModel } from '../gardenFitting';
 import type { MaterialName } from '../materials/library';
@@ -79,7 +79,7 @@ export class Builder {
   chance(share: number) { return this.rng() < share; }
 
   /** `Dyed` is pale and even, in no house's own stone: for leaves, wax and cloth. */
-  shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean } = {}) {
+  shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false, isFlat = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean; /** It goes up by its layer and no further to its sides, for whatever goes on beside it: floors and land. */ isFlat?: boolean } = {}) {
     if (this.lift) geometry.translate(0, this.lift, 0);
     // What is fine goes in strips from side to side, for only the near ones to be drawn.
     let strip = '';
@@ -88,7 +88,7 @@ export class Builder {
       const { min, max } = geometry.boundingBox!;
       strip = String(Math.min(Math.ceil(this.long / STRIP) - 1, Math.max(0, Math.floor(-(min.z + max.z) / 2 / STRIP))));
     }
-    this.mason.add(strip, name as MaterialName, laid(name, geometry), tint, sky, shadow);
+    this.mason.add(strip, name as MaterialName, isFlat ? geometry.translate(0, thicknessOf(name), 0) : laid(name, geometry), tint, sky, shadow);
   }
   solid(x: number, z: number, across: number, along: number, y0: number, y1: number, more: Partial<Solid> = {}) {
     this.solids.push({ x0: x - across / 2, x1: x + across / 2, y0: y0 + this.lift, y1: y1 + this.lift, z0: z - along / 2, z1: z + along / 2, ...more });
@@ -102,9 +102,15 @@ export class Builder {
   floor(name: MaterialName, area: Area, y = 0, tint = name === 'Meadow grass' ? this.grass : WHITE, sky = 1) {
     if (wide(area) < 0.05 || deep(area) < 0.05) return;
     const { x, z } = middle(area);
-    this.block(name, x, z, wide(area), deep(area), -THICK, y, { tint, sky, shadow: y > 0.5 });
-    // A lip right under it, which shows in the hairline gaps between floors in place of their dark sides.
-    this.shape(name, new THREE.PlaneGeometry(wide(area) + 0.04, deep(area) + 0.04).rotateX(-Math.PI / 2).translate(x, y - 0.012, z), { tint, sky, shadow: false });
+    // Its sides end just under its top, or they would show as dark lines wherever one floor meets the next. A lip shows there in their place.
+    const shape = box(wide(area), y + THICK, deep(area), x, (y - THICK) / 2, z);
+    const { position, normal } = shape.attributes;
+    for (let k = 0; k < position.count; k++) if (Math.abs(normal.getY(k)) < 0.5 && position.getY(k) > y - 0.01) position.setY(k, y - 0.02);
+    this.shape(name, shape, { tint, sky, shadow: y > 0.5, isFlat: true });
+    this.solid(x, z, wide(area), deep(area), -THICK, y);
+    // It goes further on into the next section, whose floor is as high.
+    const [near, far] = [area.z1 > -0.01 ? 0.3 : 0.02, area.z0 < 0.01 - this.long ? 0.3 : 0.02];
+    this.shape(name, new THREE.PlaneGeometry(wide(area) + 0.04, deep(area) + near + far).rotateX(-Math.PI / 2).translate(x, y - 0.012, z + (near - far) / 2), { tint, sky, shadow: false, isFlat: true });
   }
   /** Steps that rise towards `way`, from the middle of their run. */
   stairs(x: number, z: number, way: Way, broad: number, run: number, y0: number, y1: number) {

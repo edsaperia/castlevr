@@ -181,6 +181,8 @@ export function wing(b: Builder, { x, isRoofed }: Wing, way: 1 | -1, z: number, 
 }
 export const wingEnds = (long: number, tall: number) => long + 4.5 + tall * LEAN;
 
+/** How far land goes on under the pavement at its ends, or a line would show between the two. */
+const TUCK = 0.15;
 /** Lays rolling ground from side to side, by its heights over `foot` at the corners of a net, row by row from the far end. It tells how high it is. */
 export function layField(b: Builder, half: number, { z1, z0 }: Pick<Run, 'z1' | 'z0'>, foot: number, across: number, along: number, heights: number[], isLeftOut?: (i: number, j: number) => boolean) {
   const long = z1 - z0;
@@ -188,7 +190,7 @@ export function layField(b: Builder, half: number, { z1, z0 }: Pick<Run, 'z1' | 
   b.solids.push(solid);
   const net = new THREE.BufferGeometry();
   const places: number[] = [];
-  for (let j = 0; j <= along; j++) for (let i = 0; i <= across; i++) places.push(-half + (i / across) * 2 * half, foot + heights[j * (across + 1) + i], z0 + (j / along) * long);
+  for (let j = 0; j <= along; j++) for (let i = 0; i <= across; i++) places.push(-half + (i / across) * 2 * half, foot + heights[j * (across + 1) + i], z0 + (j / along) * long + (j ? (j === along ? TUCK : 0) : -TUCK));
   const index: number[] = [];
   for (let j = 0; j < along; j++) for (let i = 0; i < across; i++) {
     if (isLeftOut?.(i, j)) continue;
@@ -198,7 +200,7 @@ export function layField(b: Builder, half: number, { z1, z0 }: Pick<Run, 'z1' | 
   net.setAttribute('position', new THREE.Float32BufferAttribute(places, 3)).setIndex(index);
   net.computeVertexNormals();
   net.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((places.length / 3) * 2), 2));
-  b.shape('Meadow grass', net, { tint: b.grass });
+  b.shape('Meadow grass', net, { tint: b.grass, isFlat: true });
   return (x: number, z: number) => foot + fieldAt(solid, x, z);
 }
 /** Triangles from their corners, one after another. */

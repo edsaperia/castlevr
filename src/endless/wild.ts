@@ -130,6 +130,8 @@ export function wild(b: Builder, width: number, climb: number): number {
   interface Wall { ends: readonly [number, number][]; out: readonly [number, number]; tops: readonly [number, number]; feet: readonly [number, number] }
   const walls: Wall[] = [];
   const leans = new Map<string, [number, number]>();
+  /** The lowest brink at each corner, for all the walls that meet there to jut out alike. */
+  const brinks = new Map<string, number>();
   const caps: number[] = [];
   for (let j = 0; j < along; j++) for (let i = 0; i < across; i++) {
     const own = topOf(i, j);
@@ -139,13 +141,16 @@ export function wild(b: Builder, width: number, climb: number): number {
       b.solid(xOf(i) + dx / 2, zOf(j) + dz / 2, dx, dz, bottom, Math.min(...own) + 0.02);
     }
     for (const [p, q, n, m, beyond] of [[0, 1, 0, -1, [2, 3]], [2, 3, 0, 1, [0, 1]], [0, 2, -1, 0, [1, 3]], [1, 3, 1, 0, [0, 2]]] as const) {
-      if (!isIn(i + n, j + m)) continue;
-      const next = topOf(i + n, j + m);
-      const feet = [next[beyond[0]], next[beyond[1]]] as const;
+      // At its ends it comes down to the pavement, and the sides of the bridge have walls of their own.
+      if (!m && !isIn(i + n, j)) continue;
+      const next = isIn(i + n, j + m) ? topOf(i + n, j + m) : undefined;
+      const cornerOf = (k: number) => heights[(j + (k >> 1)) * (across + 1) + i + (k & 1)];
+      const feet = [next?.[beyond[0]] ?? cornerOf(p), next?.[beyond[1]] ?? cornerOf(q)] as const;
       const tops = [own[p], own[q]] as const;
       if (Math.max(tops[0] - feet[0], tops[1] - feet[1]) < 0.06) continue;
       const ends = [p, q].map((k) => [i + (k & 1), j + (k >> 1)] as [number, number]);
       walls.push({ ends, out: [n, m], tops, feet });
+      ends.forEach((end, k) => brinks.set(end.join(), Math.min(tops[k], brinks.get(end.join()) ?? Infinity)));
       for (const end of ends) { const lean = leans.get(end.join()) ?? [0, 0]; leans.set(end.join(), [lean[0] + n, lean[1] + m]); }
     }
   }
@@ -162,7 +167,8 @@ export function wild(b: Builder, width: number, climb: number): number {
       const n = Math.round(x * 10) * 7 + Math.round(z * 10) * 13 + 90000;
       const y = (k + 0.5 * (hash01(n, k + 509) - 0.5)) * LEDGE;
       // It juts out here and there, but not at its brink.
-      const bulge = y >= top ? 0 : 0.95 * hash01(n, k + 500) * Math.min(1, (top - y) / 0.7);
+      const brink = part === 0.5 ? top : Math.min(top, brinks.get(ends[part].join())!);
+      const bulge = y >= brink ? 0 : 0.95 * hash01(n, k + 500) * Math.min(1, (brink - y) / 0.7);
       const far = Math.hypot(...lean) || 1;
       return [x + (lean[0] / far) * bulge, Math.max(foot, Math.min(top, y)), z + (lean[1] / far) * bulge];
     };
@@ -175,8 +181,8 @@ export function wild(b: Builder, width: number, climb: number): number {
     }
   }
   const tone = mixed(GREY, 0.95);
-  if (faces.length) b.shape('Dyed', sheet(faces), { tint: tone });
-  if (caps.length) b.shape('Meadow grass', sheet(caps), { tint: b.grass });
+  if (faces.length) b.shape('Dyed', sheet(faces), { tint: tone, isFlat: true });
+  if (caps.length) b.shape('Meadow grass', sheet(caps), { tint: b.grass, isFlat: true });
 
   // The water: level by level, and over the brinks in one leap.
   const places: number[] = [];
