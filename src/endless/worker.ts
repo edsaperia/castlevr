@@ -1,5 +1,6 @@
 // Makes sections on a thread of its own, so that the picture never waits for one.
 import { paintSheet } from './pictures';
+import { packSpots } from '../maze/walking';
 import { makeSection, type Lot, type Spans } from './make';
 import type { Order } from './section';
 import { HOUSE_STONED, type HousePictures } from './houseSets';
@@ -22,5 +23,6 @@ thread.onmessage = ({ data }) => {
   const { order, spans, run } = data;
   const made = makeSection(order, spans);
   const handedOver = (lot: Lot) => [lot.index.buffer, ...lot.attributes.map(({ array }) => array.buffer)] as ArrayBuffer[];
-  thread.postMessage({ made, run }, [...new Set([...made.lots, made.shadow].flatMap(handedOver))]);
+  const packed = packSpots(made.spots);
+  thread.postMessage({ made: { ...made, spots: [], packed }, run }, [...new Set([...made.lots, made.shadow].flatMap(handedOver)), packed.at.buffer, packed.starts.buffer, packed.next.buffer] as ArrayBuffer[]);
 };

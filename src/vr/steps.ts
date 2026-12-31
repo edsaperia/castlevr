@@ -1,7 +1,7 @@
 // How the church in VR moves its player and its sun, as plain numbers.
 
-/** Hours of the day for each second: a day and a night take three minutes. */
-const SUN_PACE = 24 / 180;
+/** Hours of the day for each second: a day and a night take six minutes, for the shadows need not be thrown anew so often. */
+const SUN_PACE = 24 / 360;
 export const hourAfter = (hour: number, seconds: number): number => (hour + seconds * SUN_PACE) % 24;
 
 /** Metres a second with the stick right over: a slow run, for it is a big church. */

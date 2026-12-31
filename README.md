@@ -20,7 +20,7 @@ your pride. Friendly ones do all the same with hearts, and the red is pink. A bo
 
 A bolt also sets free the lightning in a mech, as one to three clouds: more from the big ones.
 
-A day and a night pass in three minutes.
+A day and a night pass in six minutes.
 
 ## The endless bridge
 
@@ -30,6 +30,8 @@ only from the front, so keep moving. Castles fill the bridge from side to side f
 churches, courts, copses and towers, joined on up to four levels by stairs, galleries and doors, some with sunken floors, and always with
 several ways through. Each is held by two mech factions, whose banners hang on it, half of the one's camouflage and half of the other's, and beyond it the mechs get bigger. Mind the gaps in the parapet:
 whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
+It also shows three words, such as `divorce above similar`: they are the name of the spot where you stand, with the bridge and the way you face, and
+`https://edsaperia.github.io/castlevr/?spot=divorce-above-similar` starts there. The first four letters of each word are enough. Far along there are four words.
 
 With each castle a new land begins, to the next castle's gate. The seasons follow each other, with their own leaves, grass and flowers, and snow lying
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.

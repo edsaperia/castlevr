@@ -98,6 +98,7 @@ export function createWorksShown(glows: Glows) {
       for (const ages of [opened, jolted, burnt]) for (const [key, age] of ages) ages.set(key, age + seconds);
       meshes.forEach((mesh, k) => {
         const own = all[k];
+        mesh.visible = !!own || time < 3;
         if (!own) { mesh.scale.setScalar(1e-4); mesh.position.set(0, 0, 0); return; }
         const left = leftOf(own.key);
         const { x, y, z } = own.at as Place;

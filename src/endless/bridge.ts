@@ -20,7 +20,7 @@ import { layerOf } from './layers';
 import { boundsOf, castlePart, numberAt, partOf, START, startOf, stretchOf } from './layout';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
-import { AHEAD, BEHIND, fitWidth, STRIP } from './settings';
+import { AHEAD, BEHIND, fitWidth } from './settings';
 import { createBridgeWorld, DEEP, widthOf } from './world';
 
 const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
@@ -34,10 +34,21 @@ const SLICE = 220_000;
 const SLACK = 60;
 /** Small carving is left out beyond this, in metres. */
 const FINE_WITHIN = 48;
+/** And what stands in rooms with a roof beyond this. */
+const INDOORS_WITHIN = 45;
+/** The same for posts, lamps and other small things. */
+const SMALL_WITHIN = 80;
+/** Whoever stands no higher than this over a castle's ground sees next to nothing of what is behind it. */
+const HIDES = 14;
+/** Seconds of each picture that go to making a new section ready to be walked on. */
+const READIES = 0.0012;
 /** As on the walls of the castle. */
 const REACH = metres(17);
 
-interface Shown { base: number; group: THREE.Group; fine: { mesh: THREE.Mesh; strip: number }[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
+const SHELL = new Set<string>(['Ashlar wall', 'Rubble wall', 'Flagstone floor', 'Chequered tile floor', 'Meadow grass', 'Roof slates']);
+const looker = new THREE.Vector3();
+
+interface Shown { base: number; group: THREE.Group; pieces: { mesh: THREE.Mesh; box: THREE.Box3; within: number; isShell: boolean }[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
 
 export type Bridge = ReturnType<typeof createBridge>;
 
@@ -131,13 +142,18 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   function show(made: Made) {
     const group = new THREE.Group();
     group.position.set(0, metres(made.base + RISES.from), metres(startOf(seed, made.number)));
-    const fine: Shown['fine'] = [];
+    const pieces: Shown['pieces'] = [];
+    const corner = new THREE.Vector3(0, metres(made.base), metres(startOf(seed, made.number)));
     const waiting = made.lots.map((lot) => {
       const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name, stretchOf(seed, made.number)));
-      mesh.name = `${made.number} ${lot.name}`;
+      mesh.name = `${made.number} ${lot.name}${lot.strip !== undefined ? ', fine' : lot.isIndoors ? ', indoors' : ''}`;
       mesh.receiveShadow = lot.name !== 'Water' && lot.name !== 'Glass';
       mesh.matrixAutoUpdate = false;
-      if (lot.strip !== undefined) fine.push({ mesh, strip: lot.strip });
+      mesh.geometry.computeBoundingBox();
+      pieces.push({
+        mesh, box: mesh.geometry.boundingBox!.clone().translate(corner), isShell: SHELL.has(lot.name),
+        within: lot.strip !== undefined ? metres(FINE_WITHIN) : lot.isIndoors ? metres(INDOORS_WITHIN) : lot.isSmall ? metres(SMALL_WITHIN) : Infinity,
+      });
       return mesh;
     });
     const shadow = new THREE.Mesh(geometryOf(made.shadow), casterMaterial);
@@ -145,13 +161,19 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     shadow.position.set(0, metres(made.base), metres(startOf(seed, made.number)));
     const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y + made.base, z + startOf(seed, made.number)).multiplyScalar(metres(1)), size }));
     shown.set(made.number, {
-      base: made.base, group, fine, shadow, waiting, fresh: [], age: 0, fires: own,
+      base: made.base, group, pieces, shadow, waiting, fresh: [], age: 0, fires: own,
       sites: own.map(({ at, size }) => ({ at: at.clone().setY(at.y + metres(0.15)), strength: 0.9 + size * 5, reach: REACH })),
     });
     object.add(group);
-    // It can be stood on as soon as it is there: it is far off yet.
-    bridge.add(made);
+    // It can be stood on a little later, for it is far off yet.
+    readying.push({ number: made.number, work: bridge.adding(made) });
     relight();
+  }
+  /** Sections that are shown and not all there to walk on yet, the first of them being worked on. */
+  const readying: { number: number; work: Generator<void, void, void> }[] = [];
+  /** Goes on with them until a time, or until none is left that `isUrgent`. */
+  function makeReady(until: number, isUrgent: (number: number) => boolean) {
+    while (readying.length && (performance.now() < until || readying.some(({ number }) => isUrgent(number)))) if (readying[0].work.next().done) readying.shift();
   }
   function relight() {
     sites = [...shown.values()].flatMap((one) => one.sites);
@@ -161,6 +183,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     const one = shown.get(number);
     if (!one) return;
     shown.delete(number);
+    // One that is half there cannot be taken away.
+    makeReady(0, (other) => other === number);
     for (const mesh of [...one.group.children, ...one.waiting, one.shadow] as THREE.Mesh[]) mesh.geometry.dispose();
     one.group.removeFromParent();
     one.shadow.removeFromParent();
@@ -260,7 +284,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       bridge.use(seed);
     },
     /** Whether enough of it stands to walk on. */
-    isReady: () => isDressed(stretchOf(seed, from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0),
+    isReady: () => isDressed(stretchOf(seed, from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0 && !readying.some(({ number }) => number === from + k)),
     /** Builds and drops, for a player who is here, or who is about to be. It gives the sections that are gone. */
     keep(far: number): boolean {
       let isGone = false;
@@ -270,6 +294,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         drop(number);
         isGone = true;
       }
+      // Whoever keeps count of its spots has to hear of it before others take their numbers.
+      if (isGone) return true;
       const next = missing(far);
       const here = Math.max(0, numberAt(seed, START - far));
       if (next !== undefined && asked === undefined) ask(next);
@@ -280,7 +306,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         const made = ready.shift()!;
         if (!shown.has(made.number)) show(made);
       }
-      return isGone;
+      makeReady(performance.now() + READIES * 1000, (number) => Math.abs(number - here) < 2);
+      return false;
     },
     /** `eye` is where the player looks from, in metres. */
     draw(seconds: number, passed: number, eye: Place, sky: { horizon: THREE.Color; light: number; fog: { near: number; far: number } }) {
@@ -300,6 +327,13 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       // Its pattern is the same again after so far, and small numbers are kept.
       (sea.material.uniforms.moved.value as THREE.Vector2).set(sea.position.x, sea.position.z);
       let room = SLICE;
+      looker.set(eye.x, eye.y, eye.z).multiplyScalar(metres(1));
+      const here = Math.max(0, numberAt(seed, eye.z));
+      /** Whether a whole part of a castle is between the player and a section. */
+      const isBehind = (number: number) => {
+        for (let k = Math.min(here, number) + 1; k < Math.max(here, number); k++) if (castlePart(seed, k) !== undefined && eye.y < partOf(seed, k).base + HIDES) return true;
+        return false;
+      };
       for (const [number, one] of shown) {
         for (const mesh of one.fresh) mesh.frustumCulled = true;
         one.fresh.length = 0;
@@ -318,9 +352,13 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
           one.group.position.y = metres(one.base + RISES.from * left ** 3);
           if (!left) casters.add(one.shadow);
         }
-        for (const { mesh, strip } of one.fine) {
-          const middle = startOf(seed, number) - (strip + 0.5) * STRIP;
-          mesh.visible = Math.abs(middle - eye.z) < FINE_WITHIN + STRIP / 2 || !mesh.frustumCulled;
+        // Of a castle one sees the towers over the roofs of the next part of it, and of a garden behind one hardly anything.
+        const hides = isBehind(number) ? (castlePart(seed, number) === undefined ? 0 : 1) : 2;
+        for (const { mesh, box, within, isShell } of one.pieces) {
+          const far = box.distanceToPoint(looker);
+          mesh.visible = (far < within && (hides === 2 || isShell || (hides === 1 && within === Infinity))) || !mesh.frustumCulled;
+          // Walls and floors hide the most, so they go a little before what stands by them.
+          mesh.userData.near = isShell ? far : far + metres(2);
         }
       }
     },

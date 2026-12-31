@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveSeed } from '../materials/noise';
 import type { MaterialName } from '../materials/library';
 import type { Solid } from '../maze/solid';
-import { APART, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type Place, type Spot } from '../maze/walking';
+import { APART, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type PackedSpots, type Place, type Spot } from '../maze/walking';
 import { weld } from '../maze/weld';
 import { createRng } from '../rng';
 import type { Flame } from './builder';
@@ -15,7 +15,7 @@ import { WORKS } from './settings';
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
 export type Spans = Partial<Record<MaterialName | 'Dyed', number>>;
 /** What is drawn at once. That which is too fine to be seen from afar is in one of the strips of its section, from its start. */
-export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
+export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; /** In a room with a roof, and no part of its walls. */ isIndoors?: boolean; /** Nothing in it is larger than a lamp. */ isSmall?: boolean; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
 export interface Made {
   number: number;
   width: number;
@@ -30,6 +30,8 @@ export interface Made {
   /** The corners of all that throws a shadow. */
   shadow: Lot;
   spots: Spot[];
+  /** The spots as they come from another thread: a list of thousands would halt the picture while it is read. */
+  packed?: PackedSpots;
   /** Those of its spots that mechs defend a castle from, or come out of. */
   gates: number[];
   posts: { spot: number; isBalcony: boolean; isRear: boolean; /** Which castle's it is. */ castle: number }[];
@@ -46,6 +48,8 @@ export interface Made {
 }
 
 export const TREASURES = 2;
+/** Of whatever has fewer corners than this in a section, there is one piece and not one for each block: each piece costs as much to ask for as a thousand corners. */
+const LITTLE = 6000;
 /** Where in a part of a castle there is room for one of them: on the open floor of a hall if there is any, and in a court if not. */
 function placeWorks(solids: readonly Solid[], spots: readonly Spot[], long: number, climb: number, rng: () => number): { at: Place; turn: number } | undefined {
   const near = nearIn(solids, 0);
@@ -118,9 +122,10 @@ export function spotsOf(solids: readonly Solid[], width: number, beside: readonl
 export function makeSection(order: Order, spans: Spans): Made {
   const { long, castle, stretch, base } = partOf(order.seed, order.number);
   const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts } = buildSection(order, (name) => spans[name] ?? 1);
-  const lots = mason.shapes().map(([key, shape]) => {
+  const lots = mason.shapes(LITTLE).map(([key, shape]) => {
     const [strip, name] = key.split('|');
-    return lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
+    if (strip === 'small') return { ...lotOf(name as MaterialName, shape), isSmall: true };
+    return strip === 'in' ? { ...lotOf(name as MaterialName, shape), isIndoors: true } : lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
   });
   if (flowers.length) lots.push(lotOf('Flowers', joined(flowers)));
   if (waters.length) lots.push(lotOf('Water', joined(waters)));

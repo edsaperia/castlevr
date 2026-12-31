@@ -2,7 +2,7 @@
 // metres, and the bridge goes on towards -z for ever.
 import { hash01 } from '../materials/noise';
 import type { Solid } from '../maze/solid';
-import { APART, createWalking, MARGIN, spotBy, type Hold, type Place, type Spot, type Works, type World } from '../maze/walking';
+import { APART, createWalking, MARGIN, packSpots, spotBy, type Hold, type Place, type Spot, type Works, type World } from '../maze/walking';
 import type { Made } from './make';
 import { castlePart, layoutOf, numberAt, partOf, startOf, stretchOf } from './layout';
 import { fitWidth, VARIES } from './settings';
@@ -86,6 +86,57 @@ export function createBridgeWorld(seed = 1) {
       return { gates, isInside, castle, end: isInside ? startOf(seed, here - castlePart(seed, here)! + layoutOf(seed).stretch(castle).parts) : player.z, holds };
     },
   };
+  function remove(number: number) {
+    const old = standing.get(number);
+    if (!old) return;
+    standing.delete(number);
+    listWorks();
+    const gone = new Set(old.solids);
+    for (const key of old.cells) {
+      const left = cells.get(key)!.filter((solid) => !gone.has(solid));
+      if (left.length) cells.set(key, left);
+      else cells.delete(key);
+    }
+    const lost = new Set(old.spots);
+    for (const k of old.spots) Object.assign(spots[k], { size: -2, next: [] });
+    for (const beside of [number - 1, number + 1]) for (const k of standing.get(beside)?.spots ?? []) if (spots[k].next.some((n) => lost.has(n))) spots[k].next = spots[k].next.filter((n) => !lost.has(n));
+    free = free.concat(old.spots);
+  }
+  function* adding(made: Made): Generator<void, void, void> {
+    if (standing.has(made.number)) remove(made.number);
+    const from = startOf(seed, made.number);
+    const solids = made.solids.map((solid) => ({ ...solid, y0: solid.y0 + made.base, y1: solid.y1 + made.base, z0: solid.z0 + from, z1: solid.z1 + from }));
+    const used = new Set<number>();
+    let since = 0;
+    for (const solid of solids) {
+      for (let a = Math.floor((solid.x0 - MARGIN) / PART); a <= Math.floor((solid.x1 + MARGIN) / PART); a++) {
+        for (let b = Math.floor((solid.z0 - MARGIN) / PART); b <= Math.floor((solid.z1 + MARGIN) / PART); b++) {
+          const key = keyOf(a, b);
+          const cell = cells.get(key);
+          if (cell) cell.push(solid);
+          else cells.set(key, [solid]);
+          used.add(key);
+          if (++since % 400 === 0) yield;
+        }
+      }
+    }
+    const { at, starts, next } = made.packed ?? packSpots(made.spots);
+    const many = starts.length - 1;
+    const own = Array.from({ length: many }, () => free.pop() ?? spots.push({ x: 0, y: 0, z: 0, size: -2, next: [] }) - 1);
+    yield;
+    for (let k = 0; k < many; k++) {
+      const joined: number[] = [];
+      for (let n = starts[k]; n < starts[k + 1]; n++) joined.push(own[next[n]]);
+      Object.assign(spots[own[k]], { x: at[4 * k], y: at[4 * k + 1] + made.base, z: at[4 * k + 2] + from, size: at[4 * k + 3], next: joined });
+      if (k % 200 === 199) yield;
+    }
+    standing.set(made.number, { made, solids, cells: [...used], spots: own, treasures: made.treasures.map(({ x, y, z }) => ({ x, y: y + made.base, z: z + from })) });
+    yield;
+    join(made.number);
+    yield;
+    join(made.number + 1);
+    listWorks();
+  }
   return {
     /** From now on it is made from another seed: nothing of the old one may stand. */
     use(next: number) { seed = next; },
@@ -95,45 +146,10 @@ export function createBridgeWorld(seed = 1) {
     topAt: (x: number, z: number) => Math.max(-1e3, ...walking.topsAt(x, z)),
     standing: standing as ReadonlyMap<number, Standing>,
     /** Puts a section where it belongs. */
-    add(made: Made) {
-      if (standing.has(made.number)) this.remove(made.number);
-      const from = startOf(seed, made.number);
-      const solids = made.solids.map((solid) => ({ ...solid, y0: solid.y0 + made.base, y1: solid.y1 + made.base, z0: solid.z0 + from, z1: solid.z1 + from }));
-      const used = new Set<number>();
-      for (const solid of solids) {
-        for (let a = Math.floor((solid.x0 - MARGIN) / PART); a <= Math.floor((solid.x1 + MARGIN) / PART); a++) {
-          for (let b = Math.floor((solid.z0 - MARGIN) / PART); b <= Math.floor((solid.z1 + MARGIN) / PART); b++) {
-            const key = keyOf(a, b);
-            const cell = cells.get(key);
-            if (cell) cell.push(solid);
-            else cells.set(key, [solid]);
-            used.add(key);
-          }
-        }
-      }
-      const own = made.spots.map(() => free.pop() ?? spots.push({ x: 0, y: 0, z: 0, size: -2, next: [] }) - 1);
-      made.spots.forEach(({ x, y, z, size, next }, k) => Object.assign(spots[own[k]], { x, y: y + made.base, z: z + from, size, next: next.map((n) => own[n]) }));
-      standing.set(made.number, { made, solids, cells: [...used], spots: own, treasures: made.treasures.map(({ x, y, z }) => ({ x, y: y + made.base, z: z + from })) });
-      join(made.number);
-      join(made.number + 1);
-      listWorks();
-    },
-    remove(number: number) {
-      const old = standing.get(number);
-      if (!old) return;
-      standing.delete(number);
-      listWorks();
-      const gone = new Set(old.solids);
-      for (const key of old.cells) {
-        const left = cells.get(key)!.filter((solid) => !gone.has(solid));
-        if (left.length) cells.set(key, left);
-        else cells.delete(key);
-      }
-      const lost = new Set(old.spots);
-      for (const k of old.spots) Object.assign(spots[k], { size: -2, next: [] });
-      for (const beside of [number - 1, number + 1]) for (const k of standing.get(beside)?.spots ?? []) if (spots[k].next.some((n) => lost.has(n))) spots[k].next = spots[k].next.filter((n) => !lost.has(n));
-      free = free.concat(old.spots);
-    },
+    add(made: Made) { const work = adding(made); while (!work.next().done); },
+    /** The same a little at a time. Nothing else may be put there or taken away meanwhile, and nobody can walk there before it is done. */
+    adding,
+    remove,
     /** What stops somebody who falls from here, if anything does that they can walk on from. */
     lands(at: Place): number | undefined {
       const y = walking.groundUnder(at);

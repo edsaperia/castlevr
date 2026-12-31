@@ -152,6 +152,14 @@ export const SIZES = [{ half: 0.5, tall: 2.3 }, { half: 1.05, tall: 3.4 }, { hal
 export interface Spot extends Place { /** The largest size that has room here, or -1 for the player alone. */ size: number; next: number[] }
 
 
+/** Four numbers for each spot, x, y, z and its size, and then those that it goes on to, from one start to the next. */
+export interface PackedSpots { at: Float64Array; starts: Uint32Array; next: Uint32Array }
+export function packSpots(spots: readonly Spot[]): PackedSpots {
+  const starts = new Uint32Array(spots.length + 1);
+  spots.forEach(({ next }, k) => { starts[k + 1] = starts[k] + next.length; });
+  return { at: Float64Array.from(spots.flatMap(({ x, y, z, size }) => [x, y, z, size])), starts, next: Uint32Array.from(spots.flatMap(({ next }) => next)) };
+}
+
 /** All the spots between two corners of the map, not joined yet. */
 export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [number, number], [z0, z1]: readonly [number, number], largest = SIZES.length - 1): Spot[] {
   const spots: Spot[] = [];
@@ -217,16 +225,23 @@ export function spotBy(spots: readonly Spot[], { x, y, z }: Place): number {
 
 /** How many steps every spot is from one of them, for walkers of a size; those further than `most`, or out of reach, are at -1. */
 export function stepsFrom(spots: readonly Spot[], start: number, size: number, most = Infinity): Int16Array {
+  const work = stepsBy(spots, start, size, most);
+  for (;;) { const { done, value } = work.next(); if (done) return value; }
+}
+/** The same a little at a time: it rests after every hundred spots or so. */
+export function* stepsBy(spots: readonly Spot[], start: number, size: number, most = Infinity): Generator<void, Int16Array, void> {
   const steps = new Int16Array(spots.length).fill(-1);
   if (start < 0) return steps;
+  let since = 0;
   steps[start] = 0;
   let edge = [start];
   for (let k = 1; edge.length && k <= most; k++) {
     const further: number[] = [];
     for (const from of edge) {
+      if (++since % 100 === 0) yield;
       for (const n of spots[from].next) {
-        // The player may stand where a large one cannot come.
-        if (steps[n] >= 0 || (spots[n].size < size && k > 3)) continue;
+        // The player may stand where a large one cannot come. Others may have come since it began.
+        if (n >= steps.length || steps[n] >= 0 || (spots[n].size < size && k > 3)) continue;
         steps[n] = k;
         further.push(n);
       }

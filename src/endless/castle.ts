@@ -307,7 +307,7 @@ function vault(b: Builder, { x0, x1, z0, z1 }: Area, spring: number, rise: numbe
   }
   const web = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
   web.computeVertexNormals();
-  b.shape('Carved stone', web, { tint: tint.map((v) => 0.5 + v / 2) as unknown as Rgb, sky, shadow: false });
+  b.shape('Carved stone', web, { tint: tint.map((v) => 0.5 + v / 2) as unknown as Rgb, sky, shadow: false, isShell: true });
   const line = (points: number[][], broad: number, deep: number) => {
     const [first, last] = [points[0], points[points.length - 1]];
     const long = Math.hypot(last[0] - first[0], last[2] - first[2]);

@@ -11,7 +11,7 @@ describe('the pause', () => {
     expect(wantsPause([])).toBe(false);
   });
   it('has its buttons one over the other', () => {
-    const half = 1.42 / 1.5 / 2;
+    const half = 1.56 / 1.5 / 2;
     expect([0.27, 0.43, 0.59, 0.75].map((down) => buttonAt(0.3, half - down))).toEqual([0, 1, 2, 3]);
     expect(buttonAt(0, half - 0.1)).toBe(-1);
     expect(buttonAt(0, half - 0.35)).toBe(-1);

@@ -106,9 +106,16 @@ export class Mason {
     return weld(mergeGeometries([...this.casters, ...others]));
   }
 
-  /** The shapes, by `room|material|block`. */
-  shapes(): [key: string, shape: THREE.BufferGeometry][] {
-    return [...this.lots].map(([key, lot]) => [key, weld(mergeGeometries(lot))]);
+  /** The shapes, by `room|material|block`. Where a room has little of a material, no more than `least` corners, its blocks are one. */
+  shapes(least = 0): [key: string, shape: THREE.BufferGeometry][] {
+    const [many, lots] = [new Map<string, number>(), new Map<string, THREE.BufferGeometry[]>()];
+    const plainOf = (key: string) => key.slice(0, key.lastIndexOf('|'));
+    for (const [key, lot] of this.lots) many.set(plainOf(key), (many.get(plainOf(key)) ?? 0) + lot.reduce((sum, { attributes }) => sum + attributes.position.count, 0));
+    for (const [key, lot] of this.lots) {
+      const name = many.get(plainOf(key))! <= least ? `${plainOf(key)}|` : key;
+      lots.set(name, [...(lots.get(name) ?? []), ...lot]);
+    }
+    return [...lots].map(([key, lot]) => [key, weld(mergeGeometries(lot))]);
   }
 
   build(library: MaterialLibrary): THREE.Mesh[] {

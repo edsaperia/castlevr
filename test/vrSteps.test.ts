@@ -3,8 +3,8 @@ import { hourAfter, stepOf, turnOf } from '../src/vr/steps';
 
 describe('the sun', () => {
   it('goes round in three minutes', () => {
-    expect(hourAfter(14.5, 90)).toBeCloseTo(2.5);
-    expect(hourAfter(14.5, 180)).toBeCloseTo(14.5);
+    expect(hourAfter(14.5, 180)).toBeCloseTo(2.5);
+    expect(hourAfter(14.5, 360)).toBeCloseTo(14.5);
   });
 });
 

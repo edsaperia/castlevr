@@ -2,7 +2,7 @@
 // numbers. In metres and seconds, with x east, y up and z south. A turn of 0 faces -z, and grows to the left, as a camera's does.
 import { LABYRINTH } from '../maze/space';
 import { WORKS as WORKS_SIZE } from '../endless/settings';
-import { SIZES, spotBy, stepsFrom, type Place, type Works, type World } from '../maze/walking';
+import { SIZES, spotBy, stepsBy, stepsFrom, type Place, type Works, type World } from '../maze/walking';
 import type { Rng } from '../rng';
 
 /** Seconds before the first comes. */
@@ -12,6 +12,8 @@ const COMES = [8, 26] as const;
 const LOST = 44;
 /** The same where there is a castle to come from, which may be a good way off. */
 const LOST_OUTSIDE = 190;
+/** In a second it goes through so many hundreds of spots. */
+const LOOKS = 1100;
 /** Nobody sees this far round from where they look, in a headset either. */
 const SEEN_WITHIN = (75 * Math.PI) / 180;
 /** Turns in a second. */
@@ -235,15 +237,28 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   let playerAt = -1;
   let sinceLooked = Infinity;
   let turnToLook = 0;
+  /** The one that is being worked out now, a little in each picture, for none to take longer than the others. */
+  let looking: ReturnType<typeof stepsBy> | undefined;
 
   function lookRound(seconds: number, { eye, floor }: Player) {
     sinceLooked += seconds;
-    if (steps.length === SIZES.length && sinceLooked < 0.25) return;
+    const most = world.defence ? LOST_OUTSIDE : LOST;
+    if (steps.length < SIZES.length) looking = undefined;
+    else if (looking) {
+      for (let rests = Math.max(4, Math.ceil(seconds * LOOKS)); rests > 0; rests--) {
+        const { done, value } = looking.next();
+        if (!done) continue;
+        steps[turnToLook] = value;
+        turnToLook = (turnToLook + 1) % SIZES.length;
+        looking = undefined;
+        break;
+      }
+      return;
+    } else if (sinceLooked < 0.15) return;
     sinceLooked = 0;
     playerAt = spotBy(world.spots, { x: eye.x, y: floor, z: eye.z });
-    while (steps.length < SIZES.length) steps.push(stepsFrom(world.spots, playerAt, steps.length, world.defence ? LOST_OUTSIDE : LOST));
-    steps[turnToLook] = stepsFrom(world.spots, playerAt, turnToLook, world.defence ? LOST_OUTSIDE : LOST);
-    turnToLook = (turnToLook + 1) % SIZES.length;
+    while (steps.length < SIZES.length) steps.push(stepsFrom(world.spots, playerAt, steps.length, most));
+    looking = stepsBy(world.spots, playerAt, turnToLook, most);
   }
 
   function isSeen(at: Place, height: number, half: number, { eye, look }: Player): boolean {
@@ -652,7 +667,9 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     /** Those that stand where nothing is any more are gone too. */
     forget() {
       for (const foe of foes) if (foe.state === 'walking' && (world.spots[foe.to].size < -1 || world.spots[foe.from].size < -1)) foe.state = 'none';
-      steps.length = 0;
+      // Their numbers go to others, which nobody has been to yet.
+      for (const own of steps) for (let k = 0; k < own.length; k++) if (world.spots[k].size < -1) own[k] = -1;
+      looking = undefined;
     },
     /** Sends them all away, with their shots. Others come after a while, for as long as time passes for them. */
     clear() {

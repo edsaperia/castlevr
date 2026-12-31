@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { metres } from '../scale';
 
-const [WIDE, HIGH] = [1.5, 1.42];
+const [WIDE, HIGH] = [1.5, 1.56];
 const PIXELS = 640;
 /** How far off it hangs, in metres. */
 const FAR = 1.7;
@@ -24,8 +24,8 @@ export const buttonAt = (x: number, y: number): number => (Math.abs(x) > BUTTON_
 
 export interface MenuChoice { says(): string; choose(): void }
 
-/** `choices` are its buttons, from the top, and `note` a line under them. */
-export function createMenu(choices: readonly MenuChoice[], note: () => string) {
+/** `choices` are its buttons, from the top, `name` is what the spot is called, and `note` a line under that. */
+export function createMenu(choices: readonly MenuChoice[], note: () => string, name: () => string = () => '') {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [PIXELS, Math.round((PIXELS * HIGH) / WIDE)];
   const picture = new THREE.CanvasTexture(canvas);
@@ -41,7 +41,7 @@ export function createMenu(choices: readonly MenuChoice[], note: () => string) {
 
   function paint() {
     const lit = new Set(pointers.map(({ on }) => on));
-    const now = JSON.stringify([choices.map((choice) => choice.says()), [...lit], note()]);
+    const now = JSON.stringify([choices.map((choice) => choice.says()), [...lit], note(), name()]);
     if (now === drawn) return;
     drawn = now;
     const pen = canvas.getContext('2d')!;
@@ -69,9 +69,12 @@ export function createMenu(choices: readonly MenuChoice[], note: () => string) {
       pen.font = '38px Georgia, serif';
       pen.fillText(choice.says(), width / 2, middle + 2);
     });
+    pen.fillStyle = '#ffd98a';
+    pen.font = '600 42px Georgia, serif';
+    pen.fillText(name(), width / 2, height - 98, width - 48);
     pen.fillStyle = '#9aa6bd';
     pen.font = '24px Georgia, serif';
-    pen.fillText(note(), width / 2, height - 36, width - 48);
+    pen.fillText(note(), width / 2, height - 40, width - 48);
     picture.needsUpdate = true;
   }
 

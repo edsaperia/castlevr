@@ -4,6 +4,9 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { eyesUsedTo } from '../lighting/shaft';
 import { createWindowLights } from '../lighting/windowLights';
 import type { MaterialLibrary } from '../materials/library';
+import { createSharpness } from './sharpness';
+import { nameOf, SEEDS, spotOf } from './spotName';
+import { numberAt, START } from '../endless/layout';
 import { createFlicker } from '../props/candles';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { buildChurch } from './church';
@@ -74,6 +77,8 @@ const SUN = { colour: 0xffe066, strength: 1.6 };
 const SKY_EVERY = 1 / 20;
 /** The same for one who is not in the church, or by it: there are no pools to be seen, only shadows, in metres. */
 const SKY_AWAY = 1 / 6;
+/** And from one time that the bridge's shadows are thrown to the next: it is a great deal of work at once. */
+const SHADOWS_AWAY = 1.2;
 const BY_CHURCH = 12;
 /** What pulls down whoever steps off the bridge, in metres and seconds: less than in life, so that it is gentle. */
 const FALL = { pull: 6, most: 12 };
@@ -94,7 +99,9 @@ const BEST = 'castlevr best';
 /** How far a head may lean from where its feet are, in metres. */
 const LEANS = 0.3;
 
-export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[], wanted: { width?: number; seed?: number; from?: number; onBridge?: boolean } = {}): VrChurch {
+export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibrary, mechs: readonly MechModel[], wanted: { width?: number; seed?: number; from?: number; onBridge?: boolean; /** The name of a spot on the bridge to start at. */ spot?: string } = {}): VrChurch {
+  const named = wanted.spot ? spotOf(wanted.spot) : undefined;
+  if (named) wanted = { ...wanted, onBridge: true, width: named.width, seed: named.seed, from: numberAt(named.seed, START - named.far) };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   lightThriftily();
@@ -103,7 +110,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   renderer.xr.enabled = true;
   renderer.xr.setFoveation(1);
   // What is near goes first, whatever it is made of, so that what it hides is never worked out. Three.js would go by material.
-  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
+  // The bridge's pieces say how far off the nearest of them is: their middles say little, as they are large.
+  const nearOf = ({ object }: { object: THREE.Object3D }): number => object.userData.near ?? -1;
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearOf(a) - nearOf(b) || a.z - b.z || a.id - b.id);
 
   const scene = new THREE.Scene();
   // Always there, or every shader would be built anew for the first mist: in the castle it is too far off to see.
@@ -146,7 +155,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const sun = new THREE.DirectionalLight();
   sun.target.position.set(0, 0, metres(-12));
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -metres(96), right: metres(96), top: metres(96), bottom: -metres(96), near: 1, far: metres(300) });
   // It is thrown anew less often than the church's own pools of light.
   sun.shadow.autoUpdate = false;
@@ -353,7 +362,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     let isAsked = false;
     travel(() => {
       if (!isSame) settle(true);
-      bridge.begin({ seed: isSame ? bridge.seed() : wanted.seed ?? Math.floor(Math.random() * 1e5), width, number });
+      bridge.begin({ seed: isSame ? bridge.seed() : wanted.seed ?? Math.floor(Math.random() * SEEDS), width, number });
       isAsked = true;
     }, () => {
       if (isAsked) bridge.keep(bridge.startsAt(number));
@@ -363,6 +372,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       bridge.settle();
       stoodOn = number;
       goTo(bridge.entryOf(number), true);
+      if (named && !isSame && !wasNamed) {
+        wasNamed = true;
+        const at = { x: named.x, y: bridge.baseAt(number) + named.up, z: START - named.far };
+        // The spot that is nearest, and rather on the same storey.
+        const farOf = (one: Place) => Math.hypot(one.x - at.x, (one.y - at.y) * 2.5, one.z - at.z);
+        goTo(bridge.world.spots.reduce((best, one) => (one.size > -2 && farOf(one) < farOf(best) ? one : best)));
+        turn(named.turn);
+      }
       skies = { from: bridge.skyOn(number), to: bridge.skyOn(number), part: 1 };
       if (!isSame) hoard.tell('The endless bridge', bridge.factionsAt(place).map(({ name }) => name).join(' & '));
     });
@@ -379,13 +396,18 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   hunt.befriend(true);
   /** How smoothly it went before the pause, and where, to be told to whoever can mend it. */
   let paused = '';
+  let pausedAt = '';
+  let wasNamed = false;
+  const sharpness = createSharpness();
   const took: number[] = [];
   function pause(isPaused: boolean) {
     if (isPaused && took.length) {
       const rate = took.length / took.reduce((sum, one) => sum + one, 0);
+      camera.getWorldDirection(ahead);
+      pausedAt = (isOnBridge && !trip && nameOf({ seed: bridge.seed(), width: bridge.width(), far: START - place.z, x: place.x, up: place.y - bridge.baseAt(bridge.numberAt(place)), turn: Math.atan2(-ahead.x, -ahead.z) })) || '';
       const [i, j] = [place.x, place.z].map((v) => Math.round(v / CELL));
       const where = isOnBridge ? `section ${bridge.numberAt(place)}, seed ${bridge.seed()}` : `${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j}`;
-      paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second (${where})`;
+      paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second${sharpness.scale() < 1 ? ` at ${Math.round(sharpness.scale() * 100)}% sharpness` : ''} (${where})`;
     }
     if (isPaused) menu.open(camera);
     else {
@@ -419,7 +441,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       says: () => `Bridge: ${bridgeWidth} m wide`,
       choose() { bridgeWidth = WIDTHS.find((one) => one > bridgeWidth) ?? WIDTHS[0]; },
     },
-  ], () => paused);
+  ], () => paused, () => pausedAt);
   scene.add(menu.object);
   let wantedPause = false;
 
@@ -513,8 +535,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const shine = Math.max(0.2, sky.ambient.strength * strength * 0.36);
     for (const material of maze.glass) material.color.setHex(sky.ambient.sky).lerp(WARM, 0.4).multiplyScalar(shine);
     daylight = Math.min(sky.ambient.strength / 2.3, 1);
-    renderer.shadowMap.needsUpdate = true;
-    if (Math.abs(seconds - sunShown) > SKY_AWAY) {
+    if (!isOnBridge) renderer.shadowMap.needsUpdate = true;
+    if (Math.abs(seconds - sunShown) > (isOnBridge ? SHADOWS_AWAY : SKY_AWAY)) {
+      renderer.shadowMap.needsUpdate = true;
       sun.shadow.needsUpdate = true;
       sunShown = seconds;
     }
@@ -554,6 +577,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     resize();
   });
 
+  /** Has the next pictures drawn with fewer dots if these come too late. Not every browser can do it. */
+  function keepUp(passed: number, picture: XRFrame) {
+    const space = renderer.xr.getReferenceSpace();
+    const views = space && picture.getViewerPose(space)?.views;
+    if (!views?.length || typeof views[0].requestViewportScale !== 'function' || passed > 0.25) return;
+    const scale = sharpness.pass(passed, 1 / (picture.session.frameRate || 72));
+    for (const view of views) view.requestViewportScale(scale);
+  }
   let before = 0;
   /** Seconds that have passed, but for those in a pause. */
   let seconds = 0;
@@ -566,11 +597,12 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   bridge.warmth.removeFromParent();
   bridge.object.visible = veil.visible = false;
 
-  renderer.setAnimationLoop((now: number) => {
+  renderer.setAnimationLoop((now: number, picture?: XRFrame) => {
     const frame = Math.min(Math.max(now / 1000 - before, 0), 0.1);
     if (!menu.isOpen() && now / 1000 > before) took.push(now / 1000 - before);
     // Of the last few seconds.
     if (took.length > 200) took.shift();
+    if (picture && !trip && now / 1000 > before) keepUp(now / 1000 - before, picture);
     before = now / 1000;
     if (renderer.xr.isPresenting) {
       const isWanted = wantsPause(Object.values(sticks));

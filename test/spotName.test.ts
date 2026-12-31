@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { WIDTHS } from '../src/endless/settings';
+import { createSharpness } from '../src/vr/sharpness';
+import { nameOf, SEEDS, spotOf } from '../src/vr/spotName';
+import { WORDS } from '../src/vr/words';
+
+describe('the name of a spot', () => {
+  it('is three words up to two kilometres along, and says where that was', () => {
+    expect(new Set(WORDS.map((word) => word.slice(0, 4))).size).toBe(2048);
+    for (let k = 0; k < 400; k++) {
+      const spot = { seed: (k * 977) % SEEDS, width: WIDTHS[k % 4], far: (k * 37) % 2040, x: ((k * 13) % 104) - 52, up: ((k % 7) - 2) * 6, turn: ((k % 8) / 8) * 2 * Math.PI };
+      const name = nameOf(spot)!;
+      expect(name.split(' ')).toHaveLength(3);
+      const got = spotOf(name)!;
+      expect([got.seed, got.width, got.up]).toEqual([spot.seed, spot.width, spot.up]);
+      expect(got.turn).toBeCloseTo(spot.turn);
+      expect(Math.abs(got.far - spot.far)).toBeLessThanOrEqual(2);
+      expect(Math.abs(got.x - spot.x)).toBeLessThanOrEqual(3.75);
+    }
+    expect(nameOf({ seed: 3, width: 108, far: 30000, x: 0, up: 0, turn: 0 })!.split(' ')).toHaveLength(4);
+  });
+  it('can be read from the first letters, and is nothing for what is no name', () => {
+    const name = nameOf({ seed: 7, width: 108, far: 420, x: 12, up: 6, turn: 0 })!;
+    expect(spotOf(name.split(' ').map((word) => word.slice(0, 4)).join('-').toUpperCase())).toEqual(spotOf(name));
+    expect(spotOf('hello')).toBeUndefined();
+    expect(spotOf('qqqq wwww zzzz')).toBeUndefined();
+    expect(nameOf({ seed: 76989, width: 60, far: 0, x: 0, up: 0, turn: 0 })).toBeUndefined();
+  });
+});
+
+describe('how sharp the picture is', () => {
+  const run = (sharpness: ReturnType<typeof createSharpness>, seconds: number, tookAt: (scale: number) => number) => {
+    let least = 1;
+    for (let past = 0; past < seconds;) { const took = tookAt(sharpness.scale()); past += took; least = Math.min(least, sharpness.pass(took, 1 / 72)); }
+    return least;
+  };
+  it('goes down until the pictures come in time, and up again once there is time', () => {
+    const sharpness = createSharpness();
+    expect(run(sharpness, 20, (scale) => (scale > 0.85 ? 1 / 36 : 1 / 72))).toBeLessThan(0.85);
+    expect(sharpness.scale()).toBeGreaterThanOrEqual(0.65);
+    run(sharpness, 400, () => 1 / 72);
+    expect(sharpness.scale()).toBe(1);
+  });
+  it('stays as it is where all goes well, and gives up where fewer dots are no help', () => {
+    expect(run(createSharpness(), 60, () => 1 / 72)).toBe(1);
+    const sharpness = createSharpness();
+    run(sharpness, 30, () => 1 / 30);
+    expect(sharpness.scale()).toBe(1);
+  });
+});

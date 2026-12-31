@@ -27,6 +27,10 @@ export type Way = 'n' | 'e' | 's' | 'w';
 
 export const PATH = 4;
 /** The pavement goes down so far, and what is dug into it no deeper. */
+/** What walls, floors and roofs are made of: it can be seen from afar, through gates and windows too. */
+const SHELL = new Set<string>(['Ashlar wall', 'Rubble wall', 'Flagstone floor', 'Chequered tile floor', 'Roof slates', 'Meadow grass', 'Gravel']);
+/** What is no larger than this from corner to corner, in metres, is left out from afar. */
+const SMALL = 3.2;
 export const THICK = 4;
 export const PARAPET = { high: 1.15, thick: 0.45 };
 /** How far down the piers go, into the clouds. */
@@ -81,13 +85,17 @@ export class Builder {
   chance(share: number) { return this.rng() < share; }
 
   /** `Dyed` is pale and even, in no house's own stone: for leaves, wax and cloth. */
-  shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false, isFlat = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isFine?: boolean; /** It goes up by its layer and no further to its sides, for whatever goes on beside it: floors and land. */ isFlat?: boolean } = {}) {
+  shape(name: MaterialName | 'Dyed', geometry: THREE.BufferGeometry, { tint = name === 'Rubble wall' ? this.rubble : WHITE, sky = 1, shadow = true, isFine = false, isFlat = false, isShell = false }: { tint?: Rgb; sky?: Sky; shadow?: boolean; isShell?: boolean; isFine?: boolean; /** It goes up by its layer and no further to its sides, for whatever goes on beside it: floors and land. */ isFlat?: boolean } = {}) {
     if (this.lift || this.shift) geometry.translate(this.shift, this.lift, 0);
+    // Pillars, stairs and the like in rooms with a roof are left out from afar, and throw no shadow.
+    const isIndoors = !isFine && !isShell && !SHELL.has(name) && typeof sky === 'number' && sky < 0.5;
+    if (isIndoors) shadow = false;
     // What is fine goes in strips from side to side, for only the near ones to be drawn.
-    let strip = '';
+    let strip = isIndoors ? 'in' : '';
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    if (!strip && !SHELL.has(name) && min.distanceTo(max) < SMALL) strip = 'small';
     if (isFine) {
-      geometry.computeBoundingBox();
-      const { min, max } = geometry.boundingBox!;
       strip = String(Math.min(Math.ceil(this.long / STRIP) - 1, Math.max(0, Math.floor(-(min.z + max.z) / 2 / STRIP))));
     }
     this.mason.add(strip, name as MaterialName, isFlat ? geometry.translate(0, thicknessOf(name), 0) : laid(name, geometry), tint, sky, shadow);

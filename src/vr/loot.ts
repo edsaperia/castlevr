@@ -154,6 +154,8 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
       }
       meshes.forEach((mesh, k) => {
         const own = loot.pieces[k];
+        // Those that are not there are drawn for a while at first, too small to see, so that nothing is built as they come.
+        mesh.visible = !!own || time < 3 || (k === meshes.length - 1 && !!taken);
         if (!own) {
           mesh.scale.setScalar(1e-4);
           return;
