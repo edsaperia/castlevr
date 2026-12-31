@@ -15,6 +15,7 @@ import { factionOf } from './factions';
 import { createHouseSets, HOUSE_STONED } from './houseSets';
 import { boundsOf, landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
+import { baseOf } from './rise';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
 import { AHEAD, BEHIND, castlePart, fitWidth, STRIP, stretchOf } from './settings';
@@ -32,7 +33,7 @@ const FINE_WITHIN = 48;
 /** As on the walls of the castle. */
 const REACH = metres(17);
 
-interface Shown { group: THREE.Group; fine: { mesh: THREE.Mesh; strip: number }[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
+interface Shown { base: number; group: THREE.Group; fine: { mesh: THREE.Mesh; strip: number }[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
 
 export type Bridge = ReturnType<typeof createBridge>;
 
@@ -123,7 +124,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   };
   function show(made: Made) {
     const group = new THREE.Group();
-    group.position.set(0, metres(RISES.from), metres(startOf(made.number)));
+    group.position.set(0, metres(made.base + RISES.from), metres(startOf(made.number)));
     const fine: Shown['fine'] = [];
     const waiting = made.lots.map((lot) => {
       const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name, stretchOf(made.number)));
@@ -135,10 +136,10 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     });
     const shadow = new THREE.Mesh(geometryOf(made.shadow), casterMaterial);
     shadow.castShadow = true;
-    shadow.position.z = metres(startOf(made.number));
-    const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y, z + startOf(made.number)).multiplyScalar(metres(1)), size }));
+    shadow.position.set(0, metres(made.base), metres(startOf(made.number)));
+    const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y + made.base, z + startOf(made.number)).multiplyScalar(metres(1)), size }));
     shown.set(made.number, {
-      group, fine, shadow, waiting, fresh: [], age: 0, fires: own,
+      base: made.base, group, fine, shadow, waiting, fresh: [], age: 0, fires: own,
       sites: own.map(({ at, size }) => ({ at: at.clone().setY(at.y + metres(0.15)), strength: 0.9 + size * 5, reach: REACH })),
     });
     object.add(group);
@@ -215,6 +216,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     /** What the sky is like on a section, and what the land there is. */
     skyOn: (number: number) => skyOn(seed, number),
     topAt: bridge.topAt,
+    /** How high a section starts. */
+    baseAt: (number: number) => baseOf(seed, number),
     factionAt: ({ z }: Place) => factionOf(seed, numberAt(z)),
     /** Which section somebody is on, how far they have come, in metres, and how far they ever got this time. */
     numberAt: ({ z }: Place) => Math.max(0, numberAt(z)),
@@ -296,7 +299,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         if (one.age < RISES.for) {
           one.age += passed;
           const left = 1 - Math.min(1, one.age / RISES.for);
-          one.group.position.y = metres(RISES.from) * left ** 3;
+          one.group.position.y = metres(one.base + RISES.from * left ** 3);
           if (!left) casters.add(one.shadow);
         }
         for (const { mesh, strip } of one.fine) {

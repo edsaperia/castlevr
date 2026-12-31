@@ -8,7 +8,7 @@ import type { MaterialName } from '../materials/library';
 import type { Solid } from '../maze/solid';
 import type { Sky } from '../maze/stone';
 import type { Rgb } from '../maze/plan';
-import { pointedArch, slab } from '../props/arches';
+import { slab } from '../props/arches';
 import { chandelier, floorCandelabrum } from '../props/candles';
 import { altar as holyTable, font, pew, pulpit } from '../props/church';
 import { box } from '../props/parts';
@@ -18,12 +18,13 @@ import { Builder, PARAPET, PATH, spread, type Area, type Way } from './builder';
 import { BANNERS, TALL, WINDOWS } from './pictures';
 import { furnish, NAMES_ONLY } from './props';
 import { centrepiece, KINDS, LEAST, maze } from './places';
+import { viaduct, WING, type Wing } from './ground';
+import { flight, octagon, spire, tower } from './pieces';
+import { RISE } from './rise';
 import { CASTLE, LENGTH } from './settings';
 
-/** From one level to the next. */
-export const RISE = 6;
-/** How far down its foot goes: under its cellars. */
-export const CASTLE_DEEP = -9;
+/** How far down its foot goes from its lowest ground: under its cellars. */
+const UNDER = -9;
 const ROWS = 6 * CASTLE.long;
 const THICK = 1.2;
 const FRONT = 2.4;
@@ -31,8 +32,6 @@ const FRONT = 2.4;
 const GALLERY = 4.2;
 /** Stairs along a wall: how long and how wide, and the landings below and above them. */
 const FLIGHT = { run: 10.5, wide: 3.6, foot: 2.2, head: 4.2 };
-/** How far out a spire goes at some heights, as shares of its foot and of its height, as in the castle generator. */
-const SPIRE = [[1, 0], [0.78, 0.12], [0.4, 0.5], [0.03, 1]] as const;
 /** The levels of the wall round it all. */
 const CURTAIN = 5;
 /** The highest level that anybody gets to. */
@@ -48,17 +47,20 @@ export interface Room {
   /** The levels that have a gallery round it, and those with a whole floor, its roof too if one can walk there. */
   galleries: number[];
   floors: number[];
-  /** How one gets from its floor to its galleries, if one does so here. */
-  stairs?: { first: 'grand' | 'side'; isTwin: boolean; way: Way; lane: Way };
+  /** The level of the ground in its part of the castle. */
+  base: number;
+  /** How one gets from its floor to its galleries, if one does so here: `isMany` has broad stairs side by side. */
+  stairs?: { first: 'grand' | 'side'; isTwin: boolean; isMany?: boolean; way: Way; lane: Way };
 }
 export interface Edge { isAlongX: boolean; i: number; j: number; a?: Room; b?: Room; doors: number[] }
-export interface CastlePlan { across: number; rooms: Room[]; edges: Edge[] }
+export interface CastlePlan { across: number; rooms: Room[]; edges: Edge[]; /** The levels outside its two ends. */ ends: readonly [number, number]; /** The cells at each end that a wing goes out from. */ wings: readonly [number[], number[]] }
 
 const isOpenAt = (room: Room | undefined, level: number) => !room || level >= room.top;
-export const walksAt = (room: Room | undefined, level: number) => (!room ? level === 0 : level === room.floor || room.galleries.includes(level) || room.floors.includes(level));
+export const walksAt = (room: Room | undefined, level: number) => (!room ? false : level === room.floor || room.galleries.includes(level) || room.floors.includes(level));
 const levelsOf = (room: Room) => [room.floor, ...room.galleries, ...room.floors];
 
-export function planCastle(rng: Rng, width: number): CastlePlan {
+/** `step` is how many storeys higher one leaves it than one came in. */
+export function planCastle(rng: Rng, width: number, step = 0): CastlePlan {
   const across = Math.max(2, Math.round(width / 12));
   const chance = (share: number) => rng() < share;
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length)];
@@ -72,7 +74,9 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
     const at = pick(Array.from({ length: long - 1 }, (_, k) => k + 1).flatMap((k) => (k > 1 && long - k > 1 ? [k, k, k, k] : [k])));
     return (isAcross ? [{ ...area, i1: area.i0 + at }, { ...area, i0: area.i0 + at }] : [{ ...area, j1: area.j0 + at }, { ...area, j0: area.j0 + at }]).flatMap(cut);
   };
-  const areas = cut({ i0: 0, i1: across, j0: 1, j1: ROWS });
+  // A hall or a court with broad stairs from side to side takes one from the one ground to the other.
+  const rises = step ? pick([4, 5, 6]) : ROWS;
+  const areas = step ? [...cut({ i0: 0, i1: across, j0: 1, j1: rises }), ...cut({ i0: 0, i1: across, j0: rises + 2, j1: ROWS })] : cut({ i0: 0, i1: across, j0: 1, j1: ROWS });
   const isBroad = ({ i0, i1, j0, j1 }: Cells) => i1 - i0 > 1 && j1 - j0 > 1;
   // One church, in the longest room that is neither too narrow nor too broad for it.
   const church = areas.filter((area) => isBroad(area) && area.i1 - area.i0 <= 3 && area.j1 - area.j0 >= 3).sort((a, b) => (b.j1 - b.j0) / (b.i1 - b.i0) - (a.j1 - a.j0) / (a.i1 - a.i0))[0];
@@ -92,7 +96,7 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
     }
     used.set(kind, (used.get(kind) ?? 0) + 1);
     const top = { court: 0, hall: pick([3, 4]), great: pick([4, 5]), church: 5, forest: pick([1, 2]), storeys: pick([2, 3]) }[kind];
-    const room: Room = { kind, ...area, floor: 0, top, galleries: [], floors: [] };
+    const room: Room = { kind, ...area, base: 0, floor: 0, top, galleries: [], floors: [] };
     if (kind === 'storeys') {
       room.floors = Array.from({ length: top }, (_, k) => k + 1);
       if (chance(0.45)) [room.floor, room.floors] = [-1, [0, ...room.floors]];
@@ -108,10 +112,18 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
         room.stairs = { first: kind === 'church' ? 'side' : 'grand', isTwin: chance(0.5), way: kind === 'church' ? 'n' : way, lane: way === 'n' || way === 's' || kind === 'church' ? pick(['e', 'w'] as const) : pick(['n', 's'] as const) };
       }
     }
+    if (area.j0 >= rises) Object.assign(room, { base: step, floor: room.floor + step, top: room.top + step, galleries: room.galleries.map((level) => level + step), floors: room.floors.map((level) => level + step) });
     return room;
   });
-  // The hall behind the gates goes from side to side.
-  rooms.push({ kind: 'hall', i0: 0, i1: across, j0: 0, j1: 1, floor: 0, top: 4, galleries: [], floors: [] });
+  if (step) {
+    const low = Math.min(0, step);
+    const isCourt = chance(0.5);
+    rooms.push({ kind: isCourt ? 'court' : 'hall', i0: 0, i1: across, j0: rises, j1: rises + 2, base: low, floor: low, top: low + (isCourt ? 0 : 4), galleries: [low + 1], floors: [], stairs: { first: 'grand', isTwin: false, isMany: true, way: step > 0 ? 'n' : 's', lane: 'e' } });
+  }
+  // The hall behind the gates goes from side to side, but for the corners, which have an upper floor for a wing to start from.
+  const corners = across > 2 ? [0, across - 1] : [chance(0.5) ? 0 : 1];
+  for (const i of corners) rooms.push({ kind: 'storeys', i0: i, i1: i + 1, j0: 0, j1: 1, base: 0, floor: 0, top: 4, galleries: [], floors: [1] });
+  rooms.push({ kind: 'hall', i0: corners.includes(0) ? 1 : 0, i1: corners.includes(across - 1) ? across - 1 : across, j0: 0, j1: 1, base: 0, floor: 0, top: 4, galleries: [], floors: [] });
 
   const at = (i: number, j: number) => rooms.find((room) => i >= room.i0 && i < room.i1 && j >= room.j0 && j < room.j1);
   const edges: Edge[] = [];
@@ -119,30 +131,34 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
   for (let i = 0; i <= across; i++) for (let j = 0; j < ROWS; j++) if (at(i - 1, j) !== at(i, j)) edges.push({ isAlongX: false, i, j, a: at(i - 1, j), b: at(i, j), doors: [] });
 
   // Only what one can get to stays: from the ground, by stairs and through doors.
-  const reached = new Set(rooms.flatMap((room) => (walksAt(room, 0) ? [room] : [])).map((room) => `${rooms.indexOf(room)} 0`));
+  const reached = new Set(rooms.flatMap((room, k) => (room.j0 ? [] : [`${k} 0`, ...room.floors.map((level) => `${k} ${level}`)])));
   const beside = rooms.map((room) => new Set(edges.flatMap(({ a, b }) => (a === room && b ? [b] : b === room && a ? [a] : []))));
   for (let hasMore = true; hasMore;) {
     hasMore = false;
     const reach = (k: number, level: number) => { const key = `${k} ${level}`; if (!reached.has(key)) { reached.add(key); hasMore = true; } };
     rooms.forEach((room, k) => {
       if (room.stairs && levelsOf(room).some((level) => reached.has(`${k} ${level}`))) for (const level of [room.floor, ...room.galleries]) reach(k, level);
-      for (const level of levelsOf(room)) if (level <= HIGHEST && [...beside[k]].some((other) => walksAt(other, level) && reached.has(`${rooms.indexOf(other)} ${level}`))) reach(k, level);
+      for (const level of levelsOf(room)) if (level <= HIGHEST + room.base && [...beside[k]].some((other) => walksAt(other, level) && reached.has(`${rooms.indexOf(other)} ${level}`))) reach(k, level);
     });
   }
   rooms.forEach((room, k) => {
     // What was dug out and never got a door is filled in again.
-    while (!reached.has(`${k} ${room.floor}`)) { room.floor++; if (room.kind === 'court') room.top = Math.max(room.top, room.floor); }
+    while (room.floor < room.base && !reached.has(`${k} ${room.floor}`)) { room.floor++; if (room.kind === 'court') room.top = Math.max(room.top, room.floor); }
     room.galleries = room.galleries.filter((level) => level > room.floor && reached.has(`${k} ${level}`));
     room.floors = room.floors.filter((level) => level > room.floor && reached.has(`${k} ${level}`));
   });
+
+  // Wings go out from the corners, wherever there is a floor to come from.
+  const last = [...new Set([0, across - 1])].filter((i) => walksAt(at(i, ROWS - 1), step + 1));
+  const wings = [corners, last] as const;
 
   // Doors: most of those that there could be, and at least one between any two rooms at every level.
   const met = new Set<string>();
   for (const edge of edges) {
     const { a, b, isAlongX } = edge;
     if (!a && !b) continue;
-    if (!a || !b) { if (isAlongX) edge.doors = [0]; continue; }
-    for (let level = -1; level <= HIGHEST; level++) {
+    if (!a || !b) { if (isAlongX) edge.doors = [edge.j ? step : 0, ...(wings[edge.j ? 1 : 0].includes(edge.i) ? [(edge.j ? step : 0) + 1] : [])]; continue; }
+    for (let level = -2; level <= HIGHEST + 1; level++) {
       if (!walksAt(a, level) || !walksAt(b, level)) continue;
       const key = [rooms.indexOf(a), rooms.indexOf(b), level].join();
       if (met.has(key) && !chance(level > 0 ? 0.5 : isAlongX ? 0.92 : 0.7)) continue;
@@ -150,7 +166,13 @@ export function planCastle(rng: Rng, width: number): CastlePlan {
       edge.doors.push(level);
     }
   }
-  return { across, rooms, edges };
+  return { across, rooms, edges, ends: [0, step], wings };
+}
+const cellOf = (width: number, across: number) => (width - THICK) / across;
+/** The wings that go out from the start of a castle, or from its end. */
+export function wingsOf({ across, wings }: CastlePlan, width: number, end: 0 | 1): Wing[] {
+  const cell = cellOf(width, across);
+  return wings[end].map((i) => ({ x: -width / 2 + THICK / 2 + (i + 0.5) * cell, isRoofed: (i + end + across) % 3 !== 1 }));
 }
 
 /** Builds for both sections, and hands on what stands on one of them. */
@@ -172,6 +194,7 @@ class Half extends Builder {
       if (this.isMine((z0 + z1) / 2 - 0.001)) this.to.solids.push(own);
       else if (z1 > from - LENGTH - 4 && z0 < from + 4) beside.push(own);
     }
+    for (const one of this.lookouts) if (this.isMine((one.z0 + one.z1) / 2)) this.to.lookouts.push({ ...one, z0: one.z0 + by, z1: one.z1 + by });
     for (const flame of this.flames) if (this.isMine(flame.z)) this.to.flames.push({ ...flame, z: flame.z + by });
     for (const lot of ['flowers', 'waters', 'glass', 'cloth'] as const) {
       for (const shape of this[lot]) {
@@ -262,52 +285,17 @@ function pillar(b: Builder, x: number, z: number, y0: number, y1: number, size: 
   b.solid(x, z, 2 * (reach + shaft), 2 * (reach + shaft), y0, y1);
 }
 
-/** Steps that hang in the air, or that stand on the ground, with a rail up each side. */
-function flight(b: Builder, x: number, z: number, way: Way, broad: number, run: number, y0: number, sky: number, isHung: boolean) {
-  const isAlongX = way === 'e' || way === 'w';
-  const sign = way === 'e' || way === 's' ? 1 : -1;
-  const put = (shape: THREE.BufferGeometry) => (isAlongX ? shape : shape.rotateY(-Math.PI / 2)).translate(x, 0, z);
-  const many = 30;
-  for (let k = 0; k < many; k++) {
-    const [long, high] = [run / many, RISE / many];
-    b.shape('Flagstone floor', put(box(long + 0.05, high + 0.1, broad - 0.4, sign * ((k + 0.5) * long - run / 2), y0 + (k + 0.5) * high - 0.05, 0)), { sky, shadow: false });
-  }
-  // From the side, with z against y: below its steps, and its rails.
-  const side = (low: number, high: number, from: number, thick: number) => {
-    const line = [[-run / 2, y0 + low], [run / 2, y0 + RISE + low], [run / 2, y0 + RISE + high], [-run / 2, y0 + high]].map(([a, y]) => new THREE.Vector2(sign * a, y));
-    b.shape('Carved stone', put(slab(line, thick).translate(0, 0, from)), { sky, shadow: low < -0.2 });
-  };
-  if (isHung) side(-0.75, -0.12, -broad / 2, broad);
-  else b.shape('Ashlar wall', put(slab([[-run / 2, y0], [run / 2, y0], [run / 2, y0 + RISE - 0.12]].map(([a, y]) => new THREE.Vector2(sign * a, y)), broad).translate(0, 0, -broad / 2)), { sky });
-  const RAIL = 0.24;
-  for (const end of [-1, 1]) {
-    side(-0.2, 0.2, end * (broad / 2 - RAIL / 2) - RAIL / 2, RAIL);
-    side(0.95, 1.12, end * (broad / 2 - RAIL / 2) - RAIL / 2 - 0.04, RAIL + 0.08);
-    for (const far of spread(0.35, run - 0.35, 0.75)) {
-      const [across, up] = [end * (broad / 2 - RAIL / 2), y0 + (far / run) * RISE];
-      const at = sign * (far - run / 2);
-      if (isAlongX) b.baluster(x + at, z + across, up + 0.16, 0.82, sky);
-      else b.baluster(x + across, z + at, up + 0.16, 0.82, sky);
-    }
-    const parts = 7;
-    for (let k = 0; k < parts; k++) {
-      const at = sign * (((k + 0.5) / parts) * run - run / 2);
-      const [px, pz] = isAlongX ? [x + at, z + end * (broad / 2 - RAIL / 2)] : [x + end * (broad / 2 - RAIL / 2), z + at];
-      b.solid(px, pz, isAlongX ? run / parts : RAIL, isAlongX ? RAIL : run / parts, y0 + (k / parts) * RISE, y0 + ((k + 1) / parts) * RISE + 0.75);
-    }
-  }
-  b.solid(x, z, isAlongX ? run : broad, isAlongX ? broad : run, y0, y0 + RISE, isHung ? { rises: way, thick: 0.7 } : { rises: way });
-}
-
 /** Stone for a castle of one of the houses, and what is solid just over the borders of this part of it. */
-export function castle(to: Builder, width: number, seed: number, part: number, house: number): Solid[] {
+export function castle(to: Builder, width: number, seed: number, part: number, house: number, step: number): { beside: Solid[]; deep: number } {
   const rng = createRng(seed);
-  const { across, rooms, edges } = planCastle(rng, width);
+  const plan = planCastle(rng, width, step);
+  const { across, rooms, edges, ends: outside } = plan;
+  const CASTLE_DEEP = Math.min(0, step) * RISE + UNDER;
   const b = new Half(to, rng, part);
   const half = width / 2;
   const deepest = LENGTH * CASTLE.long;
   const [x0, z0] = [-half + THICK / 2, -PATH - FRONT / 2];
-  const [cellX, cellZ] = [(width - THICK) / across, (deepest + 2 * z0) / ROWS];
+  const [cellX, cellZ] = [cellOf(width, across), (deepest + 2 * z0) / ROWS];
   const xAt = (i: number) => x0 + i * cellX;
   const zAt = (j: number) => z0 - j * cellZ;
   const areaOf = (room: Pick<Room, 'i0' | 'i1' | 'j0' | 'j1'>): Area => ({ x0: xAt(room.i0), x1: xAt(room.i1), z0: zAt(room.j1), z1: zAt(room.j0) });
@@ -319,7 +307,7 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
   const DYES: Rgb[] = [WHITE, [1, 0.86, 0.74], [0.82, 0.9, 1], [0.9, 0.97, 0.86], [1, 0.93, 0.78]];
   const tints = new Map(rooms.map((room) => [room, room.kind === 'court' ? WHITE : b.pick(DYES)]));
   /** What gets in through the windows. */
-  const skyIn = (room: Room | undefined) => (!room || room.kind === 'court' ? 1 : room.floor < 0 ? 0.1 : room.top > 3 ? 0.22 : 0.16);
+  const skyIn = (room: Room | undefined) => (!room || room.kind === 'court' ? 1 : room.floor < room.base ? 0.1 : room.top - room.base > 3 ? 0.22 : 0.16);
 
   // ---------------------------------------------------------------- floors, vaults and roofs
   /** In each room all shafts are round, or all have a flat band. */
@@ -331,16 +319,18 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     const tint = tints.get(room)!;
     const sky = skyIn(room);
     const area = areaOf(room);
-    const isGarden = kind === 'court' && !floor && !room.stairs;
+    const isGarden = kind === 'court' && floor === room.base && !room.stairs;
     const ground: MaterialName = kind === 'church' || (kind !== 'court' && b.chance(0.4)) ? 'Chequered tile floor' : 'Flagstone floor';
     const reach = galleries.length ? GALLERY + 0.4 : 3.4;
     if (isGarden) {
       const inner = { x0: area.x0 + reach, x1: area.x1 - reach, z0: area.z0 + reach, z1: area.z1 - reach };
       const fits = KINDS.filter(([one]) => one !== maze && Math.min(inner.x1 - inner.x0, inner.z1 - inner.z0) >= (LEAST.get(one) ?? 0));
+      b.lift = floor * RISE;
       let left = b.rng() * fits.reduce((sum, [, weight]) => sum + weight, 0);
       (fits.find(([, weight]) => (left -= weight) < 0) ?? fits[0])[0](b, inner);
-      b.block('Rubble wall', (area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2, area.x1 - area.x0, area.z1 - area.z0, CASTLE_DEEP, -4, { shadow: false });
+      b.block('Rubble wall', (area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2, area.x1 - area.x0, area.z1 - area.z0, CASTLE_DEEP - b.lift, -4, { shadow: false });
       for (const around of [{ ...area, z0: inner.z1 }, { ...area, z1: inner.z0 }, { ...area, z0: inner.z0, z1: inner.z1, x1: inner.x0 }, { ...area, z0: inner.z0, z1: inner.z1, x0: inner.x1 }]) b.floor('Flagstone floor', around);
+      b.lift = 0;
     } else for (const { area: { x0: a, x1: c, z0: d, z1: e } } of cellsOf(room)) b.block(ground, (a + c) / 2, (d + e) / 2, c - a, e - d, CASTLE_DEEP, floor * RISE, { tint, sky, shadow: false });
     if (kind === 'court') {
       if (!isGarden && !room.stairs) centrepiece(b, (area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2, floor * RISE);
@@ -411,10 +401,11 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
         const broad = hasPiers ? 5.6 : 7.5;
         // Between two rows of piers, away from the other stairs.
         const off = hasPiers ? ((isAlongX ? room.j1 - room.j0 : room.i1 - room.i0) - 1) / 2 : 0;
-        const at = isAlongX ? mz + (stairs.lane === 'n' ? 1 : -1) * off * cellZ : mx + (stairs.lane === 'e' ? -1 : 1) * off * cellX;
+        const at0 = isAlongX ? mz + (stairs.lane === 'n' ? 1 : -1) * off * cellZ : mx + (stairs.lane === 'e' ? -1 : 1) * off * cellX;
         const long = isAlongX ? area.x1 - area.x0 : area.z1 - area.z0;
         const opposite = { n: 's', s: 'n', e: 'w', w: 'e' } as const;
-        for (const way of stairs.isTwin && long > 33 ? [stairs.way, opposite[stairs.way]] : [stairs.way]) {
+        const all: [Way, number][] = stairs.isMany ? Array.from({ length: across }, (_, i) => i).filter((i) => across < 4 || i % 2 === 0).map((i) => [stairs.way, xAt(i + 0.5)]) : (stairs.isTwin && long > 33 ? [stairs.way, opposite[stairs.way]] : [stairs.way]).map((way) => [way, at0]);
+        for (const [way, at] of all) {
           const [x, z] = way === 'n' ? [at, inner.z0 + FLIGHT.run / 2] : way === 's' ? [at, inner.z1 - FLIGHT.run / 2] : way === 'e' ? [inner.x1 - FLIGHT.run / 2, at] : [inner.x0 + FLIGHT.run / 2, at];
           flight(b, x, z, way, broad, FLIGHT.run, floor * RISE, sky, false);
           gap(floor + 1, way, at - broad / 2, at + broad / 2);
@@ -462,11 +453,12 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     // A bridge from side to side, clear of the stairs.
     const BRIDGE = 3.6;
     const highest = galleries[galleries.length - 1];
-    if (highest > floor + (stairs ? 1 : 0) && highest > 0) {
+    if (highest > floor + (stairs ? 1 : 0) && highest > room.base) {
       for (const isAlongX of b.chance(0.5) ? [true, false] : [false, true]) {
         const long = isAlongX ? area.z1 - area.z0 : area.x1 - area.x0;
         const least = stairs ? ends + 1 + BRIDGE / 2 : long / 2;
-        const most = long - GALLERY - 1 - BRIDGE / 2;
+        // The upper stairs may run along the wall at its far side.
+        const most = long - GALLERY - 1 - BRIDGE / 2 - (stairs?.lane === (isAlongX ? 'n' : 'e') ? FLIGHT.wide : 0);
         if (least > most || (hasPiers && !stairs)) continue;
         // In a room with piers, half way between two rows of them.
         const cell = isAlongX ? cellZ : cellX;
@@ -532,21 +524,22 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
   for (const { isAlongX, i, j, a, b: c, doors } of edges) {
     // What it stands on, along the sides of the bridge.
     if (!isAlongX && (!a || !c)) b.block('Rubble wall', xAt(i), zAt(j + 0.5), THICK, cellZ, CASTLE_DEEP, (a ?? c)!.floor * RISE, { shadow: false });
+    const beyond = isAlongX ? outside[j ? 1 : 0] : (a ?? c)!.base;
     const isFront = isAlongX && (!a || !c);
     const thick = isFront ? FRONT : THICK;
     const long = isAlongX ? cellX : cellZ;
     const [x, z] = isAlongX ? [xAt(i + 0.5), zAt(j)] : [xAt(i), zAt(j + 0.5)];
     const both = [a, c];
-    const lo = Math.min(...both.map((room) => room?.floor ?? 0));
-    const roofed = both.map((room) => (!room ? CURTAIN : Math.max(room.top, ...levelsOf(room).map((level) => (level < room.top || room.kind === 'court' ? (level > room.floor ? level + 1 : level) : level)))));
-    const hi = Math.max(1, ...roofed);
+    const lo = Math.min(...both.map((room) => room?.floor ?? beyond));
+    const roofed = both.map((room) => (!room ? CURTAIN + beyond : Math.max(room.top, ...levelsOf(room).map((level) => (level < room.top || room.kind === 'court' ? (level > room.floor ? level + 1 : level) : level)))));
+    const hi = Math.max(1 + Math.min(...both.map((room) => room?.base ?? beyond)), ...roofed);
     // On which side the first room is: towards the start, or towards -x.
     const skyOf = (level: number): Sky => {
       const [p, q] = both.map((room) => (isOpenAt(room, level) ? 1 : skyIn(room)));
       return (_y, nx, _ny, nz) => { const to2 = isAlongX ? nz : -nx; return to2 > 0.5 ? p : to2 < -0.5 ? q : (p + q) / 2; };
     };
     const spaceOver = (level: number) => both.every((room) => !walksAt(room, level) && (!room || room.kind === 'court' || level < room.top));
-    const isWindowed = (level: number) => !doors.includes(level) && both.some((room) => isOpenAt(room, level)) && both.some((room) => room && level >= room.floor && !isOpenAt(room, level)) && level >= 0;
+    const isWindowed = (level: number) => !doors.includes(level) && both.some((room) => isOpenAt(room, level)) && both.some((room) => room && level >= room.floor && !isOpenAt(room, level)) && level >= Math.min(...both.map((room) => room?.base ?? beyond));
     const torch = (n: number, aside: number, y: number) => {
       const off = (n ? -1 : 1) * (thick / 2 + 0.35);
       const [fx, fz] = isAlongX ? [x + aside, z + off] : [x - off, z + aside];
@@ -559,13 +552,13 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
       const isSame = (other: number) => both.every((room) => isOpenAt(room, other) === isOpenAt(room, level));
       let many = 1;
       if (doors.includes(level)) {
-        const isTall = level + 1 < hi && isSame(level + 1) && spaceOver(level + 1) && (isFront || b.chance(0.75));
+        const isTall = level + 1 < hi && !doors.includes(level + 1) && isSame(level + 1) && spaceOver(level + 1) && (isFront || b.chance(0.75));
         if (isTall) many = 2;
-        const door = { along: 0, width: Math.min(isFront ? 7 : isTall ? 5.6 : 4.4, long - 3.4), height: isTall ? (isFront ? 11 : 9.6) : 5 };
+        const door = { along: 0, width: Math.min(isFront && level === beyond ? 7 : isFront ? 3.4 : isTall ? 5.6 : 4.4, long - 3.4), height: isTall ? (isFront ? 11 : 9.6) : 5 };
         b.wall(x, z, isAlongX, long, y0, many * RISE, thick, [door], sky);
         b.surround(x, z, isAlongX, 0, y0, door.width, door.height, thick + 0.24, sky, 0.34);
         // A torch on one side of it or both.
-        both.forEach((room, n) => { if (walksAt(room, level) && b.chance(room && room.kind !== 'court' ? 0.8 : 0.4)) torch(n, (b.chance(0.5) ? 1 : -1) * (door.width / 2 + 0.9), y0); });
+        both.forEach((room, n) => { if ((walksAt(room, level) || (!room && level === beyond)) && b.chance(room && room.kind !== 'court' ? 0.8 : 0.4)) torch(n, (b.chance(0.5) ? 1 : -1) * (door.width / 2 + 0.9), y0); });
       } else if (isWindowed(level)) {
         // One tall window, up to where a floor or a roof comes.
         while (level + many < hi && many < 3 && isWindowed(level + many) && isSame(level + many) && !walksAt(windowed, level + many)) many++;
@@ -581,7 +574,7 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
         // Cellars have no windows, and few doors.
         both.forEach((room, n) => {
           if (!room || room.kind === 'court') return;
-          if (walksAt(room, level)) { if (b.chance(level < 0 ? 0.6 : 0.3)) torch(n, 0, y0); }
+          if (walksAt(room, level)) { if (b.chance(level < room.base ? 0.6 : 0.3)) torch(n, 0, y0); }
           // The house's banners hang high in its halls.
           else if (many > 0 && level + many <= room.top && b.chance(0.5)) {
             const off = (n ? -1 : 1) * (thick / 2 + 0.05);
@@ -601,7 +594,7 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     b.block('Ashlar wall', x, z, isAlongX ? long : thick, isAlongX ? thick : long, y, y + 1.1);
     b.shape('Carved stone', put(box(long, 0.4, thick + 0.5, 0, y - 0.1, 0)), { shadow: false });
     for (const at of spread(-long / 2 + 1.2, long / 2 - 1.2, 2.6)) b.shape('Ashlar wall', put(box(1.3, 0.9, thick, at, y + 1.55, 0)), { isFine: hi < 4 });
-    if (isFront) for (const level of [2.2, 3.9]) b.shape('Carved stone', put(box(long, 0.5, thick + 0.7, 0, level * RISE, 0)), { shadow: false });
+    if (isFront) for (const level of [2.2, 3.9]) b.shape('Carved stone', put(box(long, 0.5, thick + 0.7, 0, (level + beyond) * RISE, 0)), { shadow: false });
   }
   // A post wherever walls meet or go on.
   for (const [key, { lo, hi }] of highestOf) {
@@ -618,61 +611,22 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
   }
 
   // ---------------------------------------------------------------- what is seen from far off
-  const roofDye = WHITE;
-  /** Flat on each of its sides. */
-  const faceted = (shape: THREE.BufferGeometry) => { const own = shape.index ? shape.toNonIndexed() : shape; own.computeVertexNormals(); return own; };
-  const EIGHTH = Math.PI / 8;
-  /** Eight sides, from one half breadth to another. */
-  const octagon = (x: number, z: number, below: number, above: number, y0: number, y1: number) =>
-    faceted(new THREE.CylinderGeometry(above / Math.cos(EIGHTH), below / Math.cos(EIGHTH), y1 - y0, 8).rotateY(EIGHTH).translate(x, (y0 + y1) / 2, z));
-  /** The generator's own spire, which flares at its foot, with a gilded point. */
-  const spire = (x: number, z: number, half: number, y: number, high: number) => {
-    const line = SPIRE.map(([share, up]) => new THREE.Vector2((share * half) / Math.cos(EIGHTH), y + up * high));
-    b.shape('Roof slates', faceted(new THREE.LatheGeometry(line, 8).rotateY(EIGHTH).translate(x, 0, z)), { tint: roofDye });
-    b.shape('Gilding', new THREE.OctahedronGeometry(0.4).scale(1, 2.6, 1).translate(x, y + high + 0.7, z), { tint: [1, 1, 1] });
-  };
-  /** A tower as the castle generator has them: an octagon of the castle's own stone, with a battlement, and its spire within that. */
-  const tower = (x: number, z: number, half: number, foot: number, top: number, high: number, hasPinnacles = b.chance(0.5)) => {
-    b.shape('Ashlar wall', octagon(x, z, half, half, foot, top));
-    for (let y = Math.max(foot, 0) + RISE; y < top - 3; y += RISE) b.shape('Carved stone', octagon(x, z, half + 0.18, half + 0.18, y - 0.2, y + 0.2), { shadow: false });
-    b.shape('Carved stone', octagon(x, z, half, half * 1.08 + 0.2, top - 1.2, top), { shadow: false });
-    const edge = half * 1.08 + 0.2;
-    const long = 2 * edge * Math.tan(EIGHTH);
-    for (let k = 0; k < 8; k++) {
-      const put = (shape: THREE.BufferGeometry) => shape.rotateY(k * 2 * EIGHTH).translate(x, 0, z);
-      b.shape('Ashlar wall', put(box(long, 0.8, 0.45, 0, top + 0.4, edge - 0.23)));
-      // A merlon at each corner's either side.
-      for (const side of [-1, 1]) b.shape('Ashlar wall', put(box(long * 0.3, 0.8, 0.45, side * long * 0.35, top + 1.2, edge - 0.23)));
-      // Narrow windows, one side after the other.
-      for (let y = Math.max(foot, 0) + 1.6 + (k % 2) * RISE; y < top - 5; y += 2 * RISE) {
-        if (half < 3 && k % 2) continue;
-        const w = Math.min(1.3, half * 0.34);
-        const h = w * TALL.short;
-        b.shape('Carved stone', put(slab(pointedArch(w + 0.5, h + 0.45, 3), 0.12).translate(0, y - 0.2, half - 0.02)), { isFine: true, shadow: false });
-        b.pane(put(new THREE.ShapeGeometry(new THREE.Shape(pointedArch(w, h, 3))).translate(0, y, half + 0.13)), WINDOWS.short[k % 2]);
-      }
-      if (!hasPinnacles || half < 3) continue;
-      const at = (edge - 0.3) / Math.cos(EIGHTH);
-      const [px, pz] = [x + at * Math.sin((2 * k + 1) * EIGHTH), z + at * Math.cos((2 * k + 1) * EIGHTH)];
-      b.shape('Carved stone', box(0.7, 2.6, 0.7, px, top + 1.3, pz));
-      b.shape('Roof slates', faceted(new THREE.ConeGeometry(0.62, 2.4, 4)).translate(px, top + 3.8, pz), { tint: roofDye });
-    }
-    spire(x, z, half * 0.82, top + 0.1, high);
-    b.solid(x, z, half * 1.8, half * 1.8, foot, top);
-  };
   for (const j of [0, ROWS / 2, ROWS]) for (const side of [-1, 1]) {
     const size = j === ROWS / 2 ? 3.6 : 5;
     const x = side * (half + size * 0.45);
-    tower(x, zAt(j), size, -8, b.between(50, 60) - (j === ROWS / 2 ? 8 : 0), size * 4);
-    b.shape('Ashlar wall', octagon(x, zAt(j), 0.2, size, -23, -8), { shadow: false });
+    const by = j === ROWS ? step * RISE : 0;
+    const foot = CASTLE_DEEP + 1;
+    tower(b, x, zAt(j), size, foot, b.between(50, 60) + by - (j === ROWS / 2 ? 8 : 0), size * 4);
+    b.shape('Ashlar wall', octagon(x, zAt(j), 0.2, size, foot - 15, foot), { shadow: false });
   }
   // Half a tower on the front between the gates, and banners.
   for (let i = 1; i < across; i++) for (const j of [0, ROWS]) {
     const at = zAt(j);
-    tower(xAt(i), at, 2.1, 0, i === Math.floor(across / 2) ? 46 : 36, 9);
+    const y = outside[j ? 1 : 0] * RISE;
+    tower(b, xAt(i), at, 2.1, y, y + (i === Math.floor(across / 2) ? 46 : 36), 9);
     const side = j ? -1 : 1;
-    b.banner(xAt(i), 21.5, at + side * 2.3, j ? Math.PI : 0, 2.6, 6.6, BANNERS[house], 1);
-    b.flames.push({ x: xAt(i), y: 4.6, z: at + side * 2.6, size: 0.42 });
+    b.banner(xAt(i), y + 21.5, at + side * 2.3, j ? Math.PI : 0, 2.6, 6.6, BANNERS[house], 1);
+    b.flames.push({ x: xAt(i), y: y + 4.6, z: at + side * 2.6, size: 0.42 });
   }
   for (const room of rooms) {
     const area = areaOf(room);
@@ -680,14 +634,14 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     const [x, z, y] = [(area.x0 + area.x1) / 2, (area.z0 + area.z1) / 2, room.top * RISE];
     if (room.kind === 'great') {
       furnish(b, chandelier(NAMES_ONLY, { height: metres(3), links: 3.5 }), x, y - 0.9, z, 0.4, 3, skyIn(room));
-      tower(x, z, Math.min(w, d) * 0.36, y, y + 13, Math.min(w, d) * 0.9, true);
-    } else if (room.kind !== 'court' && room.j0 > 0 && room.top > HIGHEST) {
+      tower(b, x, z, Math.min(w, d) * 0.36, y, y + 13, Math.min(w, d) * 0.9, true);
+    } else if (room.kind !== 'court' && room.j0 > 0 && room.top - room.base > HIGHEST) {
       // A steep roof along its length.
       const isAlongX = w > d;
       const [span, long] = isAlongX ? [d, w] : [w, d];
       const high = span * 0.5;
       const gable = slab([[-span / 2 + 0.8, 0], [span / 2 - 0.8, 0], [0, high]].map(([p, q]) => new THREE.Vector2(p, q)), long - 1.6).translate(0, y, -long / 2 + 0.8);
-      b.shape('Roof slates', (isAlongX ? gable.rotateY(Math.PI / 2) : gable).translate(x, 0, z), { tint: roofDye });
+      b.shape('Roof slates', (isAlongX ? gable.rotateY(Math.PI / 2) : gable).translate(x, 0, z));
     }
     if (room.kind !== 'church') {
       // A carpet down the middle of some halls.
@@ -696,39 +650,63 @@ export function castle(to: Builder, width: number, seed: number, part: number, h
     }
     // The church has its altar at the far end, pews before it, and a steeple.
     const altar = area.z0 + GALLERY + 4;
+    const f = room.floor * RISE;
     const sky = skyIn(room);
-    b.block('Carved stone', x, altar, 9, 5, 0, 0.35, { sky });
+    b.block('Carved stone', x, altar, 9, 5, f, f + 0.35, { sky });
     // Larger than in a chapel, for so large a church.
     const LARGE = 1.6;
-    furnish(b, holyTable(NAMES_ONLY, { colour: b.pick(['Red', 'Green', 'Violet', 'White']), isPainted: false }), x, 0.35, altar - 1.6, 0, LARGE, sky);
-    b.solid(x, altar - 0.9, 3.6, 1.5, 0.35, 1.95);
+    furnish(b, holyTable(NAMES_ONLY, { colour: b.pick(['Red', 'Green', 'Violet', 'White']), isPainted: false }), x, f + 0.35, altar - 1.6, 0, LARGE, sky);
+    b.solid(x, altar - 0.9, 3.6, 1.5, f + 0.35, f + 1.95);
     for (const side of [-1, 1]) {
-      furnish(b, floorCandelabrum(NAMES_ONLY), x + side * 3.4, 0.35, altar, 0, 1.3, sky);
+      furnish(b, floorCandelabrum(NAMES_ONLY), x + side * 3.4, f + 0.35, altar, 0, 1.3, sky);
       for (let at = altar + 7; at < area.z1 - GALLERY - 3; at += 2.6) {
-        furnish(b, pew(NAMES_ONLY), x + side * 3.4, 0, at + 0.4, Math.PI, 1.25, sky);
-        b.solid(x + side * 3.4, at, 3, 0.9, 0, 1.1);
+        furnish(b, pew(NAMES_ONLY), x + side * 3.4, f, at + 0.4, Math.PI, 1.25, sky);
+        b.solid(x + side * 3.4, at, 3, 0.9, f, f + 1.1);
       }
     }
-    furnish(b, pulpit(NAMES_ONLY), x - 5.6, 0, altar + 3.6, 0.5, 1.2, sky);
-    b.solid(x - 5.6, altar + 4.4, 1.6, 1.6, 0, 3);
-    furnish(b, font(NAMES_ONLY), x + 5.6, 0, altar + 4.4, 0, 1.3, sky);
-    b.solid(x + 5.6, altar + 4.4, 1.2, 1.2, 0, 1.5);
+    furnish(b, pulpit(NAMES_ONLY), x - 5.6, f, altar + 3.6, 0.5, 1.2, sky);
+    b.solid(x - 5.6, altar + 4.4, 1.6, 1.6, f, f + 3);
+    furnish(b, font(NAMES_ONLY), x + 5.6, f, altar + 4.4, 0, 1.3, sky);
+    b.solid(x + 5.6, altar + 4.4, 1.2, 1.2, f, f + 1.5);
     furnish(b, chandelier(NAMES_ONLY, { height: metres(3), links: 3.5 }), x, y - (room.i1 - room.i0 === 2 ? 1 : 3), (area.z0 + area.z1) / 2, 0.4, 3, sky);
-    b.shape('Tapestry', box(2, 0.05, area.z1 - altar - 6, x, 0.02, (area.z1 + altar) / 2), { tint: [1, 1, 1], sky, shadow: false });
+    b.shape('Tapestry', box(2, 0.05, area.z1 - altar - 6, x, f + 0.02, (area.z1 + altar) / 2), { tint: [1, 1, 1], sky, shadow: false });
     const [sx, sz, wide] = [x, area.z1 - 5.6, 9];
     b.block('Ashlar wall', sx, sz, wide, wide, y, y + 22);
     for (const at of [y + 9, y + 22]) b.shape('Carved stone', box(wide + 0.9, 0.8, wide + 0.9, sx, at, sz), { shadow: false });
     // Dark openings for its bells.
     for (const turn of [0, 1, 2, 3]) for (const aside of [-1.9, 1.9]) b.shape('Gilding', box(1.7, 7, 0.2, aside, y + 15, wide / 2).rotateY((turn * Math.PI) / 2).translate(sx, 0, sz), { tint: [0.03, 0.03, 0.04], shadow: false });
-    spire(sx, sz, wide * 0.46, y + 22.4, 25);
+    spire(b, sx, sz, wide * 0.46, y + 22.4, 25);
   }
 
   // ---------------------------------------------------------------- the open ends
-  for (const z of [-PATH / 2, -deepest + PATH / 2]) {
-    b.block('Rubble wall', 0, z, width, PATH, CASTLE_DEEP, -4, { shadow: false });
+  const decks: Solid[] = [];
+  for (const end of [0, 1] as const) {
+    const [z, y] = [end ? -deepest + PATH / 2 : -PATH / 2, outside[end] * RISE];
+    b.block('Rubble wall', 0, z, width, PATH, CASTLE_DEEP, y - 4, { shadow: false });
     // Under the gates.
-    b.block('Flagstone floor', 0, z + Math.sign(z + deepest / 2) * -(PATH / 2 + FRONT / 4), width, FRONT / 2, CASTLE_DEEP, 0, { shadow: false });
-    for (const side of [-1, 1]) b.parapet(side * (half - PARAPET.thick / 2), z + PATH / 2, side * (half - PARAPET.thick / 2), z - PATH / 2);
+    b.block('Flagstone floor', 0, z + Math.sign(z + deepest / 2) * -(PATH / 2 + FRONT / 4), width, FRONT / 2, CASTLE_DEEP, y, { shadow: false });
+    for (const side of [-1, 1]) b.parapet(side * (half - PARAPET.thick / 2), z + PATH / 2, side * (half - PARAPET.thick / 2), z - PATH / 2, y);
+    // Balconies over the gates, for the castle to be defended from: each on a great corbel, which hides whoever climbs up into it.
+    const winged = plan.wings[end];
+    for (let i = 0; i < across; i++) {
+      if (end || winged.includes(i)) continue;
+      const [x, top, broad, out] = [xAt(i + 0.5), y + 12.4, Math.min(7.4, cellX - 5), 4.1];
+      const at = z0 + FRONT / 2 + out / 2 - 0.2;
+      b.block('Flagstone floor', x, at, broad, out, top - 0.4, top);
+      const corbel = slab([[-out / 2, 0], [out / 2 - 0.1, 0], [out / 2 - 0.1, -0.9], [-out / 2 + 0.6, -3.6], [-out / 2, -3.6]].map(([p, q]) => new THREE.Vector2(p, q)), broad - 0.5);
+      b.shape('Carved stone', corbel.rotateY(-Math.PI / 2).translate(x + (broad - 0.5) / 2, top - 0.4, at));
+      const t = PARAPET.thick / 2;
+      b.parapet(x - broad / 2, at + out / 2 - t, x + broad / 2, at + out / 2 - t, top, 0.95);
+      for (const side of [-1, 1]) b.parapet(x + side * (broad / 2 - t), at + out / 2, x + side * (broad / 2 - t), at - out / 2, top, 0.95);
+      b.lookouts.push({ x0: x - broad / 2, x1: x + broad / 2, z0: at - out / 2, z1: at + out / 2, y: top, isBalcony: true });
+    }
+    // The first of each wing, up to the door that it comes out of.
+    for (const { x, isRoofed } of wingsOf(plan, width, end)) {
+      const [z1, z0] = end ? [z + PATH / 2 + FRONT / 2 + 0.1, z - PATH / 2] : [z + PATH / 2, z - PATH / 2 - FRONT / 2 - 0.1];
+      viaduct(b, x, WING, { z1, z0, y1: y + RISE, y0: y + RISE }, () => y, { isRailed: !isRoofed, isRoofed });
+      const border = end ? -deepest : 0;
+      decks.push({ x0: x - WING / 2, x1: x + WING / 2, y0: y + RISE - 0.9, y1: y + RISE, z0: border - 4 + part * LENGTH, z1: border + 4 + part * LENGTH });
+    }
   }
-  return b.finish();
+  return { beside: [...b.finish(), ...decks.filter(({ z0, z1 }) => z1 > -LENGTH - 8 && z0 < 8)], deep: CASTLE_DEEP };
 }

@@ -1,5 +1,5 @@
 // Where one can stand, walk, see and shoot among solid things, whatever they are and however they come and go. In metres.
-import type { Solid } from './solid';
+import { fieldAt, type Solid } from './solid';
 
 export interface Place { x: number; y: number; z: number }
 /** Whatever is over or under one place, and as far as this round it. */
@@ -9,6 +9,7 @@ export type Near = (x: number, z: number) => readonly Solid[];
 
 function topOf(solid: Solid, x: number, z: number): number {
   const { x0, x1, y0, y1, z0, z1, rises } = solid;
+  if (solid.field) return y0 + fieldAt(solid, x, z);
   if (!rises) return y1;
   const part = rises === 'e' ? (x - x0) / (x1 - x0) : rises === 'w' ? (x1 - x) / (x1 - x0) : rises === 's' ? (z - z0) / (z1 - z0) : (z1 - z) / (z1 - z0);
   return y0 + (y1 - y0) * Math.min(1, Math.max(0, part));
@@ -185,14 +186,15 @@ export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: It
   }
 }
 
+export interface Defence { gates: readonly number[]; /** Those on a balcony can only come up into it from inside. */ posts: readonly { spot: number; isBalcony: boolean }[] }
 /** A world to walk, shoot and be hunted in. Its spots may change: one that is gone has a `size` of -2. */
 export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | 'strikes'> {
   readonly spots: readonly Spot[];
   isUnderSky(at: Place): boolean;
   /** Whether mechs may come here, for a player who is there. */
   comesHere(at: Place, player: Place): boolean;
-  /** So wide open that mechs drop in from the sky, and need not come unseen. */
-  isOpen: boolean;
+  /** Where there is a castle to be defended against a player who is here: the spots inside its gates that mechs come out of, and those that look down from it. */
+  defence?(player: Place): Defence;
   /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */
   tallest?(player: Place): number;
 }

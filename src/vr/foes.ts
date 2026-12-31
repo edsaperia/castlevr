@@ -9,6 +9,8 @@ const FIRST = 8;
 /** They come from this many steps off, of a metre and a half each, and are lost when they are further than the last. */
 const COMES = [8, 26] as const;
 const LOST = 44;
+/** The same where there is a castle to come from, which may be a good way off. */
+const LOST_OUTSIDE = 62;
 /** Nobody sees this far round from where they look, in a headset either. */
 const SEEN_WITHIN = (75 * Math.PI) / 180;
 /** Turns in a second. */
@@ -66,10 +68,10 @@ interface Shell {
 export const GUNS: Readonly<Record<Exclude<Gun, 'minigun'>, Shell>> = {
   shells: { aims: 0.9, pace: 7.5, falls: 5, blast: 1.7, thick: 0.1, homes: 0, strays: 0, lasts: 8 },
   bombs: { aims: 0.9, pace: 8, falls: 7, blast: 1.7, thick: 0.15, homes: 0, strays: 0, lasts: 3.4 },
-  bolts: { aims: 0.6, pace: 11, falls: 0, blast: 0, thick: 0.05, homes: 0, strays: 0.035, lasts: 4 },
+  bolts: { aims: 0.6, pace: 11, falls: 0, blast: 0, thick: 0.05, homes: 0, strays: 0.035, lasts: 6 },
   lance: { aims: 1.8, pace: 42, falls: 0, blast: 0, thick: 0.05, homes: 0, strays: 0.006, lasts: 2 },
-  rockets: { aims: 1, pace: 8.5, falls: 0, blast: 1.4, thick: 0.1, homes: 0.55, strays: 0.12, lasts: 6 },
-  orbs: { aims: 1.2, pace: 4, falls: 0, blast: 1.1, thick: 0.4, homes: 0.4, strays: 0.06, lasts: 9 },
+  rockets: { aims: 1, pace: 8.5, falls: 0, blast: 1.4, thick: 0.1, homes: 0.55, strays: 0.12, lasts: 8 },
+  orbs: { aims: 1.2, pace: 4, falls: 0, blast: 1.1, thick: 0.4, homes: 0.4, strays: 0.06, lasts: 14 },
 };
 /** A lance's aim is held still for so long before it goes, so that whoever keeps moving is not there. */
 const HOLDS = 0.45;
@@ -119,12 +121,14 @@ export interface Foe {
   /** Seconds that it has been in pieces, and the way that the bolt went. */
   broken: number;
   blown: Place;
-  /** How far it has still to fall, of those that drop out of the sky, in metres. */
-  drop: number;
+  /** How far below its place it still is, of those that climb up into a balcony, in metres. */
+  below: number;
+  /** Whether it stands guard high up on a castle, and does not leave its post. */
+  isPosted: boolean;
 }
 export interface Shot { kind: Exclude<Gun, 'minigun'> | 'bullet'; at: Place; /** Metres a second. */ way: Place; left: number; hue?: number }
 export interface Player { /** Their eyes. */ eye: Place; /** The height of the floor that they stand on. */ floor: number; /** The way they look. */ look: Place }
-export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' | 'touches down'; foe: Foe } | { kind: 'lands' | 'pings' | 'bounces' | 'hurts'; at: Place };
+export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' ; foe: Foe } | { kind: 'lands' | 'pings' | 'bounces' | 'hurts'; at: Place };
 
 const within = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(least, most));
 export const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -141,13 +145,22 @@ export const sizeOf = (foe: Pick<Foe, 'kind' | 'height'>, kinds: readonly FoeKin
 export const muzzleOf = (foe: Foe, kinds: readonly FoeKind[]): Place => {
   const [x, y, z] = kinds[foe.kind].muzzle.map((v) => v * foe.height);
   const [sin, cos] = [Math.sin(foe.aim), Math.cos(foe.aim)];
-  return { x: foe.at.x + x * cos + z * sin, y: foe.at.y + y, z: foe.at.z + z * cos - x * sin };
+  // On guard it holds its gun out over the parapet.
+  const [out, up] = foe.isPosted ? [1.7, Math.max(y, 1.5)] : [0, y];
+  return { x: foe.at.x + x * cos + z * sin - out * sin, y: foe.at.y + up, z: foe.at.z + z * cos - x * sin - out * cos };
 };
 
-/** From how high they drop, and how fast, in metres; and how far behind the player one is left for good. */
-const DROPS = 45;
-const DROP_PACE = 22;
+/** How far behind the player one is left for good, in metres. */
 const LEFT_BEHIND = 18;
+/** Up to this broad they have room on a balcony, from the middle to a side. */
+const BALCONY = 1.5;
+/** Those who guard a castle: how near and how far the player is when they take their posts, how far they shoot, and how fast they climb up. */
+const GUARDS = { from: 9, to: 54, unseen: 20, shoots: 50, climbs: 2.2 };
+/** Out of its gates they come from as far as this, in steps, and as patrols from so far, where there is no gate near. */
+const SORTIES = [5, 58] as const;
+const PATROLS = [16, 40] as const;
+/** They hurry until they are near. */
+const HURRIES = 1.9;
 
 export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = LABYRINTH) {
   let world = first;
@@ -155,7 +168,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   const waysOf = (at: Place): Ways => ({ ...USUAL_WAYS, ...waysAt?.(at) });
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const nowhere = () => ({ x: 0, y: 0, z: 0 });
-  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), drop: 0 }));
+  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), below: 0, isPosted: false }));
   const shots: Shot[] = [];
   let next = FIRST;
   /** How far every spot is from the player, for each size of mech: worked out again as they move on, one size at a time. */
@@ -169,8 +182,8 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     if (steps.length === SIZES.length && sinceLooked < 0.25) return;
     sinceLooked = 0;
     playerAt = spotBy(world.spots, { x: eye.x, y: floor, z: eye.z });
-    while (steps.length < SIZES.length) steps.push(stepsFrom(world.spots, playerAt, steps.length, LOST));
-    steps[turnToLook] = stepsFrom(world.spots, playerAt, turnToLook, LOST);
+    while (steps.length < SIZES.length) steps.push(stepsFrom(world.spots, playerAt, steps.length, world.defence ? LOST_OUTSIDE : LOST));
+    steps[turnToLook] = stepsFrom(world.spots, playerAt, turnToLook, world.defence ? LOST_OUTSIDE : LOST);
     turnToLook = (turnToLook + 1) % SIZES.length;
   }
 
@@ -197,19 +210,44 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     const height = kinds[foe.kind].tall * within(player.eye.y - player.floor + 0.12, 1.5, 2);
     const half = halfOf({ kind: foe.kind, height }, kinds);
     const size = sizeOf({ kind: foe.kind, height }, kinds);
+    const place = (spot: number, isPosted = false, below = 0) => {
+      const at = world.spots[spot];
+      const turn = Math.atan2(at.x - player.eye.x, at.z - player.eye.z);
+      const own = waysOf(at);
+      Object.assign(foe, { ways: own, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', isPosted, below, at: { x: at.x, y: at.y - below, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
+      next = between(ways.next);
+    };
+    const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+    const defence = world.defence?.(player.eye);
+    if (defence) {
+      const { gates, posts } = defence;
+      const onGuard = foes.filter(({ state, isPosted }) => state === 'walking' && isPosted).length;
+      // Half of them keep to the castle.
+      if (onGuard < Math.ceil(ways.most / 2)) for (let tries = 0; tries < 12 && posts.length; tries++) {
+        const { spot, isBalcony } = pick(posts);
+        const at = world.spots[spot];
+        const far = flat(at, player.eye);
+        if ((isBalcony ? half > BALCONY : at.size < size) || far < GUARDS.from || far > GUARDS.to || isTaken(at, half + 1) || !world.canSee({ ...at, y: at.y + 1.9 }, player.eye)) continue;
+        if (!isSeen(at, height, half, player)) return place(spot, true);
+        if (isBalcony && far > GUARDS.unseen) return place(spot, true, height + 0.3);
+      }
+      const near = gates.filter((spot) => { const far = steps[size][spot]; return world.spots[spot].size >= size && far >= SORTIES[0] && far <= SORTIES[1]; });
+      for (let tries = 0; tries < 20 && near.length; tries++) {
+        const spot = pick(near);
+        const at = world.spots[spot];
+        // At last from deep inside the hall, where it is dark.
+        if (flat(at, player.eye) < 7 || isTaken(at, half) || (isSeen(at, height, half, player) && (tries < 14 || flat(at, player.eye) < 22))) continue;
+        return place(spot);
+      }
+      // Right before the gates they come from further in.
+    }
+    const [least, most] = defence ? PATROLS : COMES;
     for (let tries = 0; tries < 60; tries++) {
       const spot = Math.floor(rng() * world.spots.length);
       const at = world.spots[spot];
       const far = steps[size][spot];
-      if (far < COMES[0] || far > COMES[1] || at.size < size || flat(at, player.eye) < 7 || !world.comesHere(at, player.eye) || isTaken(at, half)) continue;
-      const isWatched = isSeen(at, height, half, player);
-      if (isWatched && !(world.isOpen && world.isUnderSky(at))) continue;
-      const drop = isWatched ? DROPS : 0;
-      const turn = Math.atan2(at.x - player.eye.x, at.z - player.eye.z);
-      const own = waysOf(at);
-      Object.assign(foe, { ways: own, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', drop, at: { x: at.x, y: at.y + drop, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn });
-      next = between(ways.next);
-      return;
+      if (far < least || far > most || at.size < size || flat(at, player.eye) < 7 || !world.comesHere(at, player.eye) || isTaken(at, half) || isSeen(at, height, half, player)) continue;
+      return place(spot);
     }
     // Nowhere this time: it looks again soon.
     next = 0.3;
@@ -244,25 +282,25 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   function walk(foe: Foe, player: Player, seconds: number, tell: (one: Happening) => void) {
     const { eye } = player;
     const size = sizeOf(foe, kinds);
-    if (foe.drop > 0) {
-      foe.drop = Math.max(0, foe.drop - DROP_PACE * seconds);
-      foe.at = { ...foe.at, y: world.spots[foe.to].y + foe.drop };
-      if (!foe.drop) tell({ kind: 'touches down', foe });
+    if (foe.below > 0) {
+      foe.below = Math.max(0, foe.below - GUARDS.climbs * seconds);
+      foe.at = { ...foe.at, y: world.spots[foe.to].y - foe.below };
       return;
     }
-    const isLeft = world.isOpen && !world.comesHere(foe.at, eye) && flat(foe.at, eye) > LEFT_BEHIND;
-    if ((isLeft || steps[size][foe.to] < 0) && !isSeen(foe.at, foe.height, halfOf(foe, kinds), player)) {
+    const isLeft = !!world.defence && !world.comesHere(foe.at, eye) && flat(foe.at, eye) > LEFT_BEHIND;
+    const isLost = foe.isPosted ? flat(foe.at, eye) > GUARDS.to + 12 : steps[size][foe.to] < 0;
+    if ((isLeft || isLost) && !isSeen(foe.at, foe.height, halfOf(foe, kinds), player)) {
       // The player has left it far behind, so that another may come.
       foe.state = 'none';
       return;
     }
     const away = flat(foe.at, eye);
-    const sees = world.canSee({ x: foe.at.x, y: foe.at.y + foe.height * 0.8, z: foe.at.z }, eye);
+    const sees = world.canSee({ x: foe.at.x, y: foe.at.y + (foe.isPosted ? Math.max(1.9, foe.height * 0.8) : foe.height * 0.8), z: foe.at.z }, eye);
     // It may see them over an edge that its gun is under, and then it comes on.
     const canShoot = sees && world.canSee(muzzleOf(foe, kinds), { ...eye, y: eye.y - 0.4 });
     const isFiring = foe.spun > SPINS;
     const { keeps, strafes, pace } = foe.ways;
-    const way = sees && away < keeps.near ? 'back' : !canShoot || away > keeps.far ? 'up' : strafes ? 'round' : undefined;
+    const way = foe.isPosted ? undefined : sees && away < keeps.near ? 'back' : !canShoot || away > keeps.far ? 'up' : strafes ? 'round' : undefined;
     let isBacking = false;
     // Whoever aims a lance stands still for it.
     const isAiming = foe.ways.gun === 'lance' && foe.heat > 0;
@@ -283,7 +321,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       isBacking = Math.abs(turned(ahead - foe.turn)) > Math.PI / 2;
       // Out of sight it turns first, and does not slide along.
       if (sees || Math.abs(gap) < 0.7) {
-        const far = Math.min(left, pace * Math.sqrt(foe.height / 1.75) * (isFiring ? 0.35 : 1) * seconds);
+        const far = Math.min(left, pace * Math.sqrt(foe.height / 1.75) * (isFiring ? 0.35 : world.defence && away > keeps.far + 8 ? HURRIES : 1) * seconds);
         const part = far / left;
         foe.at = { x: foe.at.x + (goal.x - foe.at.x) * part, y: foe.at.y + (goal.y - foe.at.y) * part, z: foe.at.z + (goal.z - foe.at.z) * part };
         const before = Math.floor(foe.walked / strideOf(foe));
@@ -340,7 +378,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     foe.aim = foe.turn;
     if (foe.spun < 0) {
       foe.heat = Math.max(0, foe.heat - seconds);
-      if (sees && flat(foe.at, eye) < foe.ways.keeps.far + 6) foe.reload -= seconds;
+      if (sees && flat(foe.at, eye) < (foe.isPosted ? GUARDS.shoots : foe.ways.keeps.far + 6)) foe.reload -= seconds;
       if (foe.reload > 0) return;
       foe.spun = 0;
       tell({ kind: 'spins', foe });
@@ -355,7 +393,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       const many = Math.floor((foe.spun - SPINS) / EACH) - Math.floor((Math.max(before, SPINS) - SPINS) / EACH);
       for (let k = 0; k < many; k++) {
         const [turn, rise] = [foe.aim + (rng() - 0.5) * 0.05 * foe.ways.error, foe.up + (rng() - 0.5) * 0.04 * foe.ways.error];
-        shots.push({ kind: 'bullet', at: { ...from }, way: { x: -Math.sin(turn) * Math.cos(rise) * BULLET_PACE, y: Math.sin(rise) * BULLET_PACE, z: -Math.cos(turn) * Math.cos(rise) * BULLET_PACE }, left: 3, hue: foe.ways.hue });
+        shots.push({ kind: 'bullet', at: { ...from }, way: { x: -Math.sin(turn) * Math.cos(rise) * BULLET_PACE, y: Math.sin(rise) * BULLET_PACE, z: -Math.cos(turn) * Math.cos(rise) * BULLET_PACE }, left: 3.5, hue: foe.ways.hue });
       }
       if (many) tell({ kind: 'fires', foe });
     }

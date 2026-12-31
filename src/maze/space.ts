@@ -43,4 +43,4 @@ export const SPOTS: readonly Spot[] = (() => {
 export const spotBy = (at: Place) => spotIn(SPOTS, at);
 export const stepsFrom = (start: number, size: number, most?: number) => stepsIn(SPOTS, start, size, most);
 
-export const LABYRINTH: World = { walkBy, isSolid, canSee, strikes, spots: SPOTS, isUnderSky, comesHere: () => true, isOpen: false };
+export const LABYRINTH: World = { walkBy, isSolid, canSee, strikes, spots: SPOTS, isUnderSky, comesHere: () => true };

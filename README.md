@@ -34,6 +34,10 @@ whoever falls is put back by the clouds. The pause shows how far you have come, 
 With each castle a new land begins, to the next castle's gate. The seasons follow each other, with their own leaves, grass and flowers, and snow lying
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.
 Its faction fights in its own way too: snipers with one long shot, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
+They defend their castle: some come out of its gates towards you, and others stand on its balconies and walkways and shoot from there.
+
+The ground goes up and down: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
+several levels, some are left a storey higher or lower than they are entered, and from their upper floors covered wings lead out over the gardens.
 
 The pause also sets its width, from 36 to 108 m. For any other from 24 to 120 m, or to see the same bridge again, open
 `https://edsaperia.github.io/castlevr/?bridge&width=48&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (castles begin at 2, 7, 12 and so on).
@@ -54,11 +58,11 @@ walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` 
 draws it.
 
 `src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
-castles are, how long they are and how many sections stand at once. `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
+castles are, how long they are and how many sections stand at once. `rise.ts` says how high each section starts and ends, `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
 `builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, and `castle.ts` plans and builds the castles. `props.ts` and
 `pictures.ts` bring in the original generator's furniture, stained glass and banners.
 `world.ts` has them walked on, `lands.ts` says which season, weather and house a land has, `factions.ts` whose it is and how they fight
-(what that can be is `Ways` in `src/vr/foes.ts`), `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
+(what that can be is `Ways` in `src/vr/foes.ts`), `ground.ts` makes stairs, valleys, high walks and wings, `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
 
 `src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
 (`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,

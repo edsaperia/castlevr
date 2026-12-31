@@ -231,11 +231,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
               else if (falls || pace < 9) sounds.play('thump', 1.1, (falls ? 1.3 : 1.7) * deep, at);
               else sounds.play('round', pace > 20 ? 1.6 : 0.9, pace > 20 ? 0.55 : 0.75, at);
             }
-            else if (told.kind === 'touches down') {
-              if (isFriendly) burstAt(foe.at, 10);
-              else spark(foe.at, 2);
-              sounds.play(isFriendly ? 'pop' : 'thump', 1, 0.7 * deep, at);
-            } else if (told.kind === 'spins') sounds.play('spinUp', 0.6, 1, at);
+            else if (told.kind === 'spins') sounds.play('spinUp', 0.6, 1, at);
             else if (isFriendly) sounds.play('pop', 0.5, 1.1 + Math.random() * 0.5, at);
             else {
               sounds.play('round', 0.55, 0.9 + Math.random() * 0.2, at);
@@ -271,13 +267,11 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           continue;
         }
         const half = metres(foe.height * models[foe.kind].across * 0.6);
-        shadow.position.set(metres(foe.at.x), metres(foe.at.y - foe.drop) + 0.02, metres(foe.at.z));
+        shadow.position.set(metres(foe.at.x), metres(foe.at.y + foe.below) + 0.02, metres(foe.at.z));
         shadow.scale.setScalar(foe.state === 'broken' ? half * Math.max(1e-4, 1 - foe.broken / 0.6) : half);
         if (foe.state === 'broken') fall(foe, seconds);
         else {
           pose(foe, player, seconds);
-          // It comes down on fire, or so it looks.
-          if (foe.drop > 0) for (let k = 0; k < 5; k++) glows.add(at.set(foe.at.x, foe.at.y + k * 1.1, foe.at.z).multiplyScalar(metres(1)), metres(foe.height * (0.8 - 0.13 * k)), isFriendly ? PINK : SHOT, 0.9 - 0.16 * k);
           const { sky } = (mesh.material as THREE.Material).userData as { sky: { value: number } };
           sky.value += ((world.isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
           if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : hueOf(foe.ways.hue), (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);

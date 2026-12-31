@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { themeOf } from '../src/endless/section';
+import { baseOf, themeOf } from '../src/endless/rise';
 import { LENGTH } from '../src/endless/settings';
 import { createBridgeWorld, startOf } from '../src/endless/world';
 import { stepsFrom } from '../src/maze/walking';
@@ -28,15 +28,17 @@ export const walkTheBridge = (width: number) => describe(`a bridge ${width} m wi
       // As a mech of the smallest size walks.
       const steps = stepsFrom(world.spots, spotBy(entryOf(1)), 0);
       const inside = world.spots.flatMap((spot, k) => (spot.z < startOf(2) - 8 && spot.z > startOf(4) + 8 && spot.size >= 0 && Math.abs(spot.x) < width / 2 - 1.5 ? [k] : []));
-      for (const level of [-6, 0, 6, 12, 18]) {
-        const all = inside.filter((k) => Math.abs(world.spots[k].y - level) < 0.1 && !(level && world.isUnderSky(world.spots[k]) && steps[k] < 0));
+      const gate = baseOf(seed, 2);
+      for (const by of [-12, -6, 0, 6, 12, 18, 24]) {
+        const level = gate + by;
+        const all = inside.filter((k) => Math.abs(world.spots[k].y - level) < 0.1 && !(world.isUnderSky(world.spots[k]) && steps[k] < 0));
         const lost = all.filter((k) => steps[k] < 0);
         if (all.length > 40 && lost.length > all.length * 0.08) told.push(`${width} ${seed} at ${level}: ${lost.length} of ${all.length}, by ${JSON.stringify(world.spots[lost[0]])}`);
-        if (level === -6) {
+        if (by === -6) {
           below += all.length;
           for (const k of all) if (lands(world.spots[k]) === undefined) told.push(`${width} ${seed}: one falls through a cellar`);
         }
-        if (level === 6) above += all.length;
+        if (by === 6) above += all.length;
       }
       if (steps[spotBy(entryOf(4))] < 0) told.push(`${width} ${seed}: no way through`);
     }

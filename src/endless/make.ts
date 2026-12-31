@@ -9,7 +9,8 @@ import { weld } from '../maze/weld';
 import { createRng } from '../rng';
 import type { Flame } from './builder';
 import { buildSection, type Order } from './section';
-import { LENGTH } from './settings';
+import { baseOf } from './rise';
+import { castlePart, LENGTH } from './settings';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
 export type Spans = Partial<Record<MaterialName | 'Dyed', number>>;
@@ -18,12 +19,18 @@ export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glas
 export interface Made {
   number: number;
   width: number;
+  /** How high up it goes: everything in it is as if it started at 0. How low one can stand in it is from there too. */
+  base: number;
+  low: number;
   solids: Solid[];
   flames: Flame[];
   lots: Lot[];
   /** The corners of all that throws a shadow. */
   shadow: Lot;
   spots: Spot[];
+  /** Those of its spots that mechs defend a castle from, or come out of. */
+  gates: number[];
+  posts: { spot: number; isBalcony: boolean }[];
   /** Where treasures lie, from the same seed each time. */
   treasures: Place[];
 }
@@ -55,9 +62,9 @@ export function nearIn(solids: readonly Solid[], margin: number) {
 }
 
 /** The spots of a section, joined to each other: those along its start are its own, and those along its end the next one's. */
-export function spotsOf(solids: readonly Solid[], width: number, beside: readonly Solid[] = []): Spot[] {
+export function spotsOf(solids: readonly Solid[], width: number, beside: readonly Solid[] = [], climb = 0): Spot[] {
   // The pavement goes on at both ends.
-  const beyond = [[0, 3], [-LENGTH - 3, -LENGTH]].map(([z0, z1]) => ({ x0: -width / 2, x1: width / 2, y0: -1, y1: 0, z0, z1 }));
+  const beyond = [[0, 3, 0], [-LENGTH - 3, -LENGTH, climb]].map(([z0, z1, y]) => ({ x0: -width / 2, x1: width / 2, y0: y - 1, y1: y, z0, z1 }));
   const walking = createWalking(nearIn([...solids, ...beside, ...beyond], MARGIN));
   const spots = findSpots(walking, [-width / 2, width / 2], [-LENGTH + APART, 0]);
   const at = new Map<number, number[]>();
@@ -71,7 +78,7 @@ export function spotsOf(solids: readonly Solid[], width: number, beside: readonl
 }
 
 export function makeSection(order: Order, spans: Spans): Made {
-  const { solids, flames, mason, flowers, waters, glass, cloth, beside } = buildSection(order, (name) => spans[name] ?? 1);
+  const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts } = buildSection(order, (name) => spans[name] ?? 1);
   const lots = mason.shapes().map(([key, shape]) => {
     const [strip, name] = key.split('|');
     return lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
@@ -80,7 +87,7 @@ export function makeSection(order: Order, spans: Spans): Made {
   if (waters.length) lots.push(lotOf('Water', joined(waters)));
   if (cloth.length) lots.push(lotOf('Cloth', joined(cloth)));
   if (glass.length) lots.push(lotOf('Glass', joined(glass)));
-  const spots = spotsOf(solids, order.width, beside);
+  const spots = spotsOf(solids, order.width, beside, climb);
   // Off the way in, and where one can get to.
   const start = spots.findIndex(({ y, z }) => z === 0 && Math.abs(y) < 0.1);
   const steps = stepsFrom(spots, start, -1);
@@ -91,5 +98,8 @@ export function makeSection(order: Order, spans: Spans): Made {
     const { x, y, z } = free[Math.floor(rng() * free.length)];
     if (treasures.every((other) => Math.hypot(other.x - x, other.z - z) > 18)) treasures.push({ x, y, z });
   }
-  return { number: order.number, width: order.width, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
+  // Just inside the gates, on the ground.
+  const gates = castlePart(order.number) === 0 ? spots.flatMap(({ z, y, size }, k) => (size >= 0 && Math.abs(y) < 0.1 && z < -7 && z > -14.5 && steps[k] > 0 ? [k] : [])) : [];
+  const posts = lookouts.flatMap(({ x0, x1, z0, z1, y, isBalcony }) => spots.flatMap((spot, k) => (spot.size >= 0 && Math.abs(spot.y - y) < 0.1 && spot.x > x0 && spot.x < x1 && spot.z > z0 && spot.z < z1 && (!isBalcony || spot.z > (z0 + z1) / 2) ? [{ spot: k, isBalcony }] : [])));
+  return { gates, posts, number: order.number, width: order.width, base: baseOf(order.seed, order.number), low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
 }
