@@ -27,7 +27,7 @@ export const CHURCH = {
 };
 
 /** The altar against the east wall: a stone table with a frontal, a cross and two candlesticks, and a painted triptych standing over its back. */
-export function altar(library: MaterialLibrary, { colour = 'Red' as FrontalColour, seed = library.seed } = {}): THREE.Group {
+export function altar(library: MaterialLibrary, { colour = 'Red' as FrontalColour, seed = library.seed, isPainted = true } = {}): THREE.Group {
   const parts = new Parts(library);
   const { width, depth, height } = CHURCH.altar;
   const slab = metres(0.1);
@@ -59,6 +59,8 @@ export function altar(library: MaterialLibrary, { colour = 'Red' as FrontalColou
     gable.computeVertexNormals();
     parts.add('Gilding', gable);
     const inner = [w - metres(0.12), h - metres(0.12)] as const;
+    // Where there is no paint, dark panels in their gilding.
+    if (!isPainted) { parts.addWith(cloth(library, i === 1 ? 'Violet' : 'Red'), new THREE.PlaneGeometry(...inner).translate(x, foot + h / 2, metres(0.082))); return; }
     const surface = portraitPicture(seed * 3 + i, inner[0] / inner[1]);
     parts.addWith(surfaceMaterial(surface), new THREE.PlaneGeometry(...inner).translate(x, foot + h / 2, metres(0.082)));
   });

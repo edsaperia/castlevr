@@ -106,11 +106,13 @@ export interface ChandelierSize {
   /** From the ceiling hook to the lowest point. */
   height: number;
   candles: number;
+  /** How many times as long as usual its chains' links are, to be quicker to draw. */
+  links: number;
 }
 
 /** An iron ring of candles hung on chains. Its top, at height 0, goes on the ceiling. */
 export function chandelier(library: MaterialLibrary, {
-  diameter = metres(1.6), height = metres(1.5), candles = 8,
+  diameter = metres(1.6), height = metres(1.5), candles = 8, links = 1,
 }: Partial<ChandelierSize> = {}): THREE.Group {
   const parts = new Parts(library);
   const radius = diameter / 2;
@@ -132,7 +134,7 @@ export function chandelier(library: MaterialLibrary, {
 
   // Chains rise from the ring to a hub, and one goes on to the ceiling.
   const hubY = ringY + (height - bossDrop) * 0.62;
-  const link = metres(0.055) * scale;
+  const link = metres(0.055) * scale * links;
   const chain = (from: THREE.Vector3, to: THREE.Vector3) => {
     const along = to.clone().sub(from);
     const count = Math.max(2, Math.round(along.length() / (link * 0.72)));
@@ -141,8 +143,8 @@ export function chandelier(library: MaterialLibrary, {
     for (let k = 0; k < count; k++) {
       const middle = from.clone().addScaledVector(along, (k + 0.5) / count);
       // Six-sided rings, stretched to ovals, each at right angles to the last.
-      parts.add('Wrought iron', new THREE.TorusGeometry(link * 0.32, link * 0.085, 4, 6)
-        .scale(0.75, 1.32 * stretch, 1).rotateY((k % 2) * (Math.PI / 2)).applyQuaternion(turn).translate(middle.x, middle.y, middle.z));
+      parts.add('Wrought iron', new THREE.TorusGeometry(link * 0.32 / Math.sqrt(links), link * 0.085 / Math.sqrt(links), 4, 6)
+        .scale(0.75, 1.32 * stretch * Math.sqrt(links), 1).rotateY((k % 2) * (Math.PI / 2)).applyQuaternion(turn).translate(middle.x, middle.y, middle.z));
     }
   };
   for (let k = 0; k < spokes; k++) {

@@ -1,7 +1,7 @@
 // Whose land each stretch of the bridge is: a mech faction with paint of its own, in all its sizes.
 import type { MechPaint } from '../mechs/models';
 import { hash01 } from '../materials/noise';
-import { STRETCH } from './settings';
+import { stretchOf } from './settings';
 
 export interface Faction extends MechPaint { name: string }
 const [DIGITAL, FLECK, SPLINTER, WOODLAND, HAZARD] = [0, 1, 2, 3, 4];
@@ -25,7 +25,7 @@ export const FACTIONS: readonly Faction[] = [
 
 /** Each comes once before any comes again. */
 export function factionOf(seed: number, number: number): Faction {
-  const stretch = Math.max(0, Math.floor(number / STRETCH));
+  const stretch = stretchOf(number);
   const round = Math.floor(stretch / FACTIONS.length);
   const order = FACTIONS.map((one, k) => ({ one, at: hash01(seed % 65521, round * 100 + k) })).sort((a, b) => a.at - b.at);
   return order[stretch % FACTIONS.length].one;

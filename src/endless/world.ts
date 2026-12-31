@@ -4,7 +4,7 @@ import { hash01 } from '../materials/noise';
 import type { Solid } from '../maze/solid';
 import { APART, createWalking, MARGIN, spotBy, type Place, type Spot, type World } from '../maze/walking';
 import type { Made } from './make';
-import { fitWidth, LENGTH, STRETCH, VARIES } from './settings';
+import { castlePart, fitWidth, LENGTH, VARIES } from './settings';
 
 /** Where it starts: far from the castle, and on the walkers' net. */
 export const START = -900;
@@ -17,7 +17,7 @@ export const DEEP = 9;
 const CATCHES = 3.6;
 
 /** Has as many as are needed of something that varies from section to section, the same each time. */
-export const widthOf = (seed: number, number: number, width: number) => fitWidth(width * (number < 1 ? 1 : VARIES[Math.floor(hash01(seed % 65521, number + 7) * VARIES.length)]));
+export const widthOf = (seed: number, number: number, width: number) => fitWidth(width * (number < 1 || castlePart(number) !== undefined ? 1 : VARIES[Math.floor(hash01(seed % 65521, number + 7) * VARIES.length)]));
 
 interface Standing { made: Made; solids: Solid[]; cells: number[]; spots: number[]; treasures: Place[] }
 
@@ -33,15 +33,25 @@ export function createBridgeWorld() {
   let free: number[] = [];
   const standing = new Map<number, Standing>();
 
-  /** The spots along one side of a border, by their place across it. */
-  const along = (number: number, z: number) => new Map((standing.get(number)?.spots ?? []).filter((k) => Math.abs(spots[k].z - z) < 0.1).map((k) => [Math.round(spots[k].x / APART), k]));
+  /** The spots along one side of a border, by their place across it: at several heights in a castle. */
+  const along = (number: number, z: number) => {
+    const found = new Map<number, number[]>();
+    for (const k of standing.get(number)?.spots ?? []) {
+      if (Math.abs(spots[k].z - z) > 0.1) continue;
+      const a = Math.round(spots[k].x / APART);
+      found.set(a, [...(found.get(a) ?? []), k]);
+    }
+    return found;
+  };
   function join(number: number) {
     const border = startOf(number);
     const [mine, theirs] = [along(number, border), along(number - 1, border + APART)];
-    for (const [a, k] of mine) {
-      for (const da of [0, -1, 1]) {
-        const n = theirs.get(a + da);
-        if (n === undefined || Math.abs(spots[n].y - spots[k].y) > 1.1 || (da && (!mine.has(a + da) || !theirs.has(a)))) continue;
+    const isLevel = (y: number, k: number) => Math.abs(spots[k].y - y) <= 1.1;
+    for (const [a, all] of mine) for (const k of all) {
+      const { y } = spots[k];
+      for (const da of [0, -1, 1]) for (const n of theirs.get(a + da) ?? []) {
+        if (!isLevel(y, n) || (da && (!mine.get(a + da)?.some((one) => isLevel(y, one)) || !theirs.get(a)?.some((one) => isLevel(y, one))))) continue;
+        if (!walking.canPass(spots[k], spots[n])) continue;
         if (!spots[k].next.includes(n)) spots[k].next.push(n);
         if (!spots[n].next.includes(k)) spots[n].next.push(k);
       }
@@ -100,7 +110,8 @@ export function createBridgeWorld() {
     /** What stops somebody who falls from here, if anything does that they can walk on from. */
     lands(at: Place): number | undefined {
       const y = walking.groundUnder(at);
-      return y !== undefined && y > -CATCHES ? y : undefined;
+      // A castle goes further down.
+      return y !== undefined && y > (castlePart(numberAt(at.z)) === undefined ? -CATCHES : -DEEP) ? y : undefined;
     },
     /** Where to put somebody back: a spot near here with room round it. */
     safeBy({ x, z }: Place): Place | undefined {
@@ -126,4 +137,3 @@ export function createBridgeWorld() {
   };
 }
 export type BridgeWorld = ReturnType<typeof createBridgeWorld>;
-export const stretchOf = (number: number) => Math.floor(number / STRETCH);

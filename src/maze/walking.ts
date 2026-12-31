@@ -136,7 +136,10 @@ export function createWalking(near: Near) {
   /** The heights that something ends at here. */
   const topsAt = (x: number, z: number) => new Set(near(x, z).filter((s) => x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1).map((s) => Math.round(topOf(s, x, z) * 100) / 100));
 
-  return { standAt, walkBy, walkOff, groundUnder, isCovered, isSolid, canSee, strikes, topsAt };
+  /** Whether there is footing half way between two places next to each other. */
+  const canPass = (a: Place, b: Place) => standAt((a.x + b.x) / 2, (a.z + b.z) / 2, (a.y + b.y) / 2, 0.3) !== undefined;
+
+  return { standAt, canPass, walkBy, walkOff, groundUnder, isCovered, isSolid, canSee, strikes, topsAt };
 }
 export type Walking = ReturnType<typeof createWalking>;
 
@@ -166,7 +169,7 @@ export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [numb
   return spots;
 }
 /** Joins each of `mine` to those beside it. `at` gives the numbers of the spots at a place on their net. */
-export function joinSpots({ standAt }: Walking, spots: readonly Spot[], mine: Iterable<number>, at: (a: number, b: number) => readonly number[]): void {
+export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: Iterable<number>, at: (a: number, b: number) => readonly number[]): void {
   for (const k of mine) {
     const spot = spots[k];
     const [a, b] = [Math.round(spot.x / APART), Math.round(spot.z / APART)];
@@ -174,7 +177,7 @@ export function joinSpots({ standAt }: Walking, spots: readonly Spot[], mine: It
     spot.next.length = 0;
     for (const [da, db] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       for (const n of beside(da, db)) {
-        if (standAt((spot.x + spots[n].x) / 2, (spot.z + spots[n].z) / 2, (spot.y + spots[n].y) / 2, 0.3) === undefined) continue;
+        if (!canPass(spot, spots[n])) continue;
         if (da && db && (!beside(da, 0).length || !beside(0, db).length)) continue;
         spot.next.push(n);
       }

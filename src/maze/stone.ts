@@ -56,6 +56,9 @@ const INDOORS = 0.08;
 /** A big room is drawn in blocks this wide, in metres, so that what is behind the player or a wall can be left out. */
 const BLOCK = 24;
 
+/** How much of the sky a stone sees: by its height, and the way that it faces, if that matters. */
+export type Sky = number | ((y: number, nx: number, ny: number, nz: number) => number);
+
 /** Collects stone, given in metres, by the room it is in and what it is made of, and joins each such lot into one mesh. */
 export class Mason {
   private readonly lots = new Map<string, THREE.BufferGeometry[]>();
@@ -64,7 +67,7 @@ export class Mason {
 
   constructor(private readonly library: Pick<MaterialLibrary, 'span'>, private readonly block = BLOCK) {}
 
-  add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: number | ((y: number) => number) = 0, castsShadow = true): void {
+  add(room: string, name: MaterialName, geometry: THREE.BufferGeometry, tint: Rgb = [1, 1, 1], sky: Sky = 0, castsShadow = true): void {
     const laid = projectUVs(geometry.scale(metres(1), metres(1), metres(1)), this.library.span(name));
     for (const attribute of Object.keys(laid.attributes)) if (!['position', 'normal', 'uv'].includes(attribute)) laid.deleteAttribute(attribute);
     // Small carving is not worth a shadow.
@@ -73,7 +76,7 @@ export class Mason {
     // What is indoors still gets a little of it, through the gates.
     const shade = new Uint8Array(count * 4);
     for (let k = 0; k < count; k++) {
-      const share = typeof sky === 'number' ? sky : sky(laid.attributes.position.getY(k) / metres(1));
+      const share = typeof sky === 'number' ? sky : sky(laid.attributes.position.getY(k) / metres(1), laid.attributes.normal.getX(k), laid.attributes.normal.getY(k), laid.attributes.normal.getZ(k));
       shade.set([...tint, Math.max(INDOORS, share)].map((v) => Math.round(Math.min(1, v) * 255)), k * 4);
     }
     laid.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true));

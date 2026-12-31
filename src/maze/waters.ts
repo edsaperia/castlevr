@@ -1,4 +1,4 @@
-// Still water, and the clouds that the castle and the bridge stand in.
+// Still water, stained glass, and the clouds that the castle and the bridge stand in.
 import * as THREE from 'three';
 
 /** All that they need to know of the sky: `light` is how much of the day's there is. */
@@ -48,3 +48,19 @@ export const cloudsBelow = (uniforms: SkyUniforms) => new THREE.Mesh(new THREE.C
       #include <colorspace_fragment>
     }`,
 }));
+
+/** Stained glass from a sheet of pictures, whose alpha tells what light comes through: bright by day and lit from within by night, from either side. */
+export const glassMaterial = (uniforms: SkyUniforms, map: THREE.Texture) => new THREE.ShaderMaterial({
+  uniforms: { ...uniforms, map: { value: map } },
+  side: THREE.DoubleSide,
+  vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform float light; uniform sampler2D map; varying vec2 at;
+    void main() {
+      vec4 pane = texture2D(map, at);
+      vec3 colour = pane.rgb * mix(vec3(0.05 + 0.3 * light), mix(vec3(0.8, 0.6, 0.4), vec3(1.3), light), pane.a);
+      gl_FragColor = vec4(colour, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});

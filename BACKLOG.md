@@ -1,13 +1,11 @@
 # Backlog
 
-Ideas agreed on, not built yet. The endless bridge comes in four steps, of which the first is done.
+Ideas agreed on, not built yet. The endless bridge comes in four steps, of which the first two are done: the bridge, and
+castles all across it. Their plans are made for the bridge; what one sees of them comes from the original castle generator wherever it fits.
 
 ## The endless bridge
 
-- **Castles across the whole bridge** (step 2), from the original castle generator: several floors, some underground, large staircases, halls, churches and walkways, with many ways through. Each stretch of the bridge already has a mech faction of its own; each castle will be its seat.
-  They have to be big: from side to side of the bridge, with walls of 30 m and more and towers of twice that, long enough to get lost in a little, and seen
-  from several sections away.
-- **Change as you go** (step 3): seasons, weather, and castle types as in the castle campaign, changing at the gates.
+- **Change as you go** (step 3): seasons, weather, and castle types as in the castle campaign, changing at the castles.
 - **More to come across** (step 4): more kinds of outdoor places, and tuning. Mechs get tougher, and storms bring more clouds and more mechs.
 - **Sentries**: build automated sentries and place them.
 

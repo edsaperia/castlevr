@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { MaterialLibrary, MaterialName } from '../materials/library';
 import type { Place } from '../maze/walking';
 import { shaded, stoneMaterial } from '../maze/stone';
-import { cloudsBelow, waterMaterial, type SkyUniforms } from '../maze/waters';
+import { cloudsBelow, glassMaterial, waterMaterial, type SkyUniforms } from '../maze/waters';
 import { flowerMaterial } from '../props/flowerMaterial';
 import { createRng } from '../rng';
 import { metres } from '../scale';
@@ -12,9 +12,10 @@ import { deriveSeed } from '../materials/noise';
 import type { FireSpot, LampSite } from '../vr/lamps';
 import type { Loot, Piece } from '../vr/loot';
 import { factionOf } from './factions';
+import { SHEET } from './pictures';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
-import { AHEAD, BEHIND, fitWidth, LENGTH, STRETCH } from './settings';
+import { AHEAD, BEHIND, castlePart, fitWidth, STRIP } from './settings';
 import { createBridgeWorld, DEEP, numberAt, START, startOf, widthOf } from './world';
 
 const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
@@ -25,11 +26,11 @@ const RISES = { from: -70, for: 5 };
 /** The most that goes to the graphics chip for one picture, in bytes. */
 const SLICE = 220_000;
 /** Small carving is left out beyond this, in metres. */
-const FINE_WITHIN = 70;
+const FINE_WITHIN = 48;
 /** As on the walls of the castle. */
 const REACH = metres(17);
 
-interface Shown { group: THREE.Group; fine: THREE.Mesh[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
+interface Shown { group: THREE.Group; fine: { mesh: THREE.Mesh; strip: number }[]; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
 
 export type Bridge = ReturnType<typeof createBridge>;
 
@@ -41,6 +42,19 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
   const casterMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const uniforms: SkyUniforms = { time: { value: 0 }, horizon: { value: new THREE.Color() }, light: { value: 1 } };
   const water = Object.assign(waterMaterial(uniforms), { side: THREE.DoubleSide });
+  // Painted on a thread of its own, while the page starts.
+  const sheet = new THREE.DataTexture(new Uint8Array([90, 80, 70, 120]), 1, 1);
+  Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+  const painter = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  painter.onmessage = ({ data }: MessageEvent<Uint8Array<ArrayBuffer>>) => {
+    painter.terminate();
+    sheet.dispose();
+    sheet.image = { data, width: SHEET, height: SHEET };
+    sheet.needsUpdate = true;
+  };
+  painter.postMessage('paint');
+  const glass = glassMaterial(uniforms, sheet);
+  const cloth = shaded(new THREE.MeshLambertMaterial({ map: sheet, side: THREE.DoubleSide }));
   const flowers = shaded(flowerMaterial('summer'), { value: 1 });
   const sea = cloudsBelow(uniforms);
   sea.position.y = metres(CLOUDS_AT);
@@ -48,15 +62,15 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
   sea.frustumCulled = false;
   object.add(sea);
   const spans: Spans = Object.fromEntries(NAMES.map((name) => [name, library.span(name)]));
-  const materialOf = (name: Lot['name']) => (name === 'Water' ? water : name === 'Flowers' ? flowers : stoneMaterial(library, name));
+  const materialOf = (name: Lot['name']) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : stoneMaterial(library, name));
   // One speck of everything goes through the graphics chip before anybody plays, for its shaders and pictures to be there.
   const speck = new THREE.BufferGeometry();
   for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) speck.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(3 * size), size));
   speck.setAttribute('shade', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
   const warmth = new THREE.Group();
-  for (const name of [...NAMES, 'Water', 'Flowers'] as const) {
+  for (const name of [...NAMES, 'Water', 'Flowers', 'Glass', 'Cloth'] as const) {
     const mesh = new THREE.Mesh(speck, materialOf(name));
-    mesh.receiveShadow = name !== 'Water';
+    mesh.receiveShadow = name !== 'Water' && name !== 'Glass';
     mesh.frustumCulled = false;
     warmth.add(mesh);
   }
@@ -101,13 +115,13 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
   function show(made: Made) {
     const group = new THREE.Group();
     group.position.set(0, metres(RISES.from), metres(startOf(made.number)));
-    const fine: THREE.Mesh[] = [];
+    const fine: Shown['fine'] = [];
     const waiting = made.lots.map((lot) => {
       const mesh = new THREE.Mesh(geometryOf(lot), materialOf(lot.name));
       mesh.name = `${made.number} ${lot.name}`;
-      mesh.receiveShadow = lot.name !== 'Water';
+      mesh.receiveShadow = lot.name !== 'Water' && lot.name !== 'Glass';
       mesh.matrixAutoUpdate = false;
-      if (lot.isFine) fine.push(mesh);
+      if (lot.strip !== undefined) fine.push({ mesh, strip: lot.strip });
       return mesh;
     });
     const shadow = new THREE.Mesh(geometryOf(made.shadow), casterMaterial);
@@ -196,7 +210,7 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
     farthest: () => farthest,
     seed: () => seed,
     width: () => width,
-    isGate: (number: number) => number > 0 && number % STRETCH === 0,
+    isGate: (number: number) => castlePart(number) === 0,
     /** Starts it all over: from a new seed, or as wide as is wanted now, at whichever section. */
     begin(options: { seed?: number; width?: number; number?: number }) {
       if (options.seed !== undefined && options.seed !== seed) {
@@ -260,9 +274,10 @@ export function createBridge(library: MaterialLibrary, kinds: number) {
           one.group.position.y = metres(RISES.from) * left ** 3;
           if (!left) casters.add(one.shadow);
         }
-        const middle = startOf(number) - LENGTH / 2;
-        const isNear = Math.abs(middle - eye.z) < FINE_WITHIN + LENGTH / 2;
-        for (const mesh of one.fine) mesh.visible = isNear || !mesh.frustumCulled;
+        for (const { mesh, strip } of one.fine) {
+          const middle = startOf(number) - (strip + 0.5) * STRIP;
+          mesh.visible = Math.abs(middle - eye.z) < FINE_WITHIN + STRIP / 2 || !mesh.frustumCulled;
+        }
       }
     },
     /** Has everything risen at once, for those who have not seen it yet. */

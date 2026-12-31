@@ -7,12 +7,14 @@ import type { Solid } from '../maze/solid';
 import { APART, createWalking, findSpots, joinSpots, MARGIN, stepsFrom, type Place, type Spot } from '../maze/walking';
 import { weld } from '../maze/weld';
 import { createRng } from '../rng';
-import { buildSection, type Flame, type Order } from './section';
+import type { Flame } from './builder';
+import { buildSection, type Order } from './section';
 import { LENGTH } from './settings';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
 export type Spans = Partial<Record<MaterialName, number>>;
-export interface Lot { name: MaterialName | 'Flowers' | 'Water'; isFine: boolean; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
+/** What is drawn at once. That which is too fine to be seen from afar is in one of the strips of its section, from its start. */
+export interface Lot { name: MaterialName | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
 export interface Made {
   number: number;
   width: number;
@@ -28,8 +30,8 @@ export interface Made {
 
 export const TREASURES = 2;
 
-const lotOf = (name: Lot['name'], shape: THREE.BufferGeometry, isFine = false): Lot => ({
-  name, isFine, index: shape.index!.array as Uint16Array | Uint32Array,
+const lotOf = (name: Lot['name'], shape: THREE.BufferGeometry, strip?: number): Lot => ({
+  name, strip, index: shape.index!.array as Uint16Array | Uint32Array,
   attributes: Object.entries(shape.attributes).map(([own, { array, itemSize, normalized }]) => ({ name: own, array: array as Float32Array | Uint8Array, size: itemSize, normalized })),
 });
 const joined = (shapes: readonly THREE.BufferGeometry[]) => weld(mergeGeometries(shapes.map((shape) => (shape.index ? shape.toNonIndexed() : shape))));
@@ -53,10 +55,10 @@ export function nearIn(solids: readonly Solid[], margin: number) {
 }
 
 /** The spots of a section, joined to each other: those along its start are its own, and those along its end the next one's. */
-export function spotsOf(solids: readonly Solid[], width: number): Spot[] {
+export function spotsOf(solids: readonly Solid[], width: number, beside: readonly Solid[] = []): Spot[] {
   // The pavement goes on at both ends.
   const beyond = [[0, 3], [-LENGTH - 3, -LENGTH]].map(([z0, z1]) => ({ x0: -width / 2, x1: width / 2, y0: -1, y1: 0, z0, z1 }));
-  const walking = createWalking(nearIn([...solids, ...beyond], MARGIN));
+  const walking = createWalking(nearIn([...solids, ...beside, ...beyond], MARGIN));
   const spots = findSpots(walking, [-width / 2, width / 2], [-LENGTH + APART, 0]);
   const at = new Map<number, number[]>();
   const keyOf = (a: number, b: number) => b * 4096 + a;
@@ -69,14 +71,16 @@ export function spotsOf(solids: readonly Solid[], width: number): Spot[] {
 }
 
 export function makeSection(order: Order, spans: Spans): Made {
-  const { solids, flames, mason, flowers, waters } = buildSection(order, (name) => spans[name] ?? 1);
+  const { solids, flames, mason, flowers, waters, glass, cloth, beside } = buildSection(order, (name) => spans[name] ?? 1);
   const lots = mason.shapes().map(([key, shape]) => {
-    const [room, name] = key.split('|');
-    return lotOf(name as MaterialName, shape, room === 'fine');
+    const [strip, name] = key.split('|');
+    return lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
   });
   if (flowers.length) lots.push(lotOf('Flowers', joined(flowers)));
   if (waters.length) lots.push(lotOf('Water', joined(waters)));
-  const spots = spotsOf(solids, order.width);
+  if (cloth.length) lots.push(lotOf('Cloth', joined(cloth)));
+  if (glass.length) lots.push(lotOf('Glass', joined(glass)));
+  const spots = spotsOf(solids, order.width, beside);
   // Off the way in, and where one can get to.
   const start = spots.findIndex(({ y, z }) => z === 0 && Math.abs(y) < 0.1);
   const steps = stepsFrom(spots, start, -1);

@@ -8,8 +8,19 @@ export const WIDTHS = [36, 60, 84, 108] as const;
 export const VARIES = [1, 1, 1, 1, 0.7, 1.25] as const;
 /** How far it is from one section's start to the next: a multiple of the walkers' net, of 1.5. */
 export const LENGTH = 72;
-/** After so many sections comes a gate, and the land of another faction. */
+/** How long a strip of a section is, for what is shown only from near by. */
+export const STRIP = 24;
+/** After so many sections comes a castle, and with it the land of another faction. */
 export const STRETCH = 5;
+/** So many sections long is a castle, and before the first one come this many in the open. */
+export const CASTLE = { long: 2, first: 2 };
+/** Which castle and what is around it: 0 is the land before the first one. */
+export const stretchOf = (number: number) => Math.max(0, Math.floor((number + STRETCH - CASTLE.first) / STRETCH));
+/** Which part of a castle a section is, from 0, if it is one. */
+export function castlePart(number: number): number | undefined {
+  const part = (number + STRETCH - CASTLE.first) % STRETCH;
+  return number >= CASTLE.first && part < CASTLE.long ? part : undefined;
+}
 /** Sections that are there before the player and behind them. */
 export const AHEAD = 3;
 export const BEHIND = 1;

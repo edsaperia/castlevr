@@ -26,7 +26,9 @@ A day and a night pass in three minutes.
 
 A bridge on arches over an endless sea of clouds, that goes on for as long as you do: gardens, copses, hedge mazes, cloisters, rotundas,
 ruins, ponds, lakes that spill over the sides, and narrow bridges over nothing. It is made from a seed as you walk. Clouds and mechs come
-only from the front, so keep moving. Every 360 m a gate leads into the land of another mech faction, and the mechs get bigger. Mind the gaps in the parapet:
+only from the front, so keep moving. Every 360 m a castle fills the bridge from side to side for 144 m, the first of them 144 m from the start. Each is planned anew: halls,
+churches, courts, copses and towers, joined on up to four levels by stairs, galleries and doors, some with sunken floors, and always with
+several ways through. Each is the seat of another mech faction, and beyond it the mechs get bigger. Mind the gaps in the parapet:
 whoever falls is put back by the clouds. The pause shows how far you have come, and your best.
 
 The pause also sets its width, from 36 to 108 m. For any other from 24 to 120 m, or to see the same bridge again, open
@@ -48,14 +50,16 @@ walls, bridges and stairs follow. `solids.ts` is what is in the way, `space.ts` 
 draws it.
 
 `src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
-gates are and how many sections stand at once. `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
+castles are, how long they are and how many sections stand at once. `section.ts` makes a section from its number and the seed, `make.ts` and `worker.ts` do that on another thread,
+`builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, and `castle.ts` plans and builds the castles. `props.ts` and
+`pictures.ts` bring in the original generator's furniture, stained glass and banners.
 `world.ts` has them walked on, `factions.ts` says whose land it is, and `bridge.ts` draws it.
 
 `src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
 (`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,
 `crackle.ts`, `sounds.ts`), the mechs (`foes.ts` for what they do and `hunt.ts` for how they look), and the whole of it together
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
-`tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied from [castle](https://github.com/edsaperia/castle), as it was on
+`tools/mechs/run.sh` takes out of [nightfactor](https://github.com/edsaperia/nightfactor). Everything else in `src/` is copied, some of it with an option or two more, from [castle](https://github.com/edsaperia/castle), as it was on
 30 December 2026: its stone, windows, vaults, candles, sky and sounds. A change there does not come here by itself.
 
 ## After changing the map

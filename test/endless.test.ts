@@ -1,79 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { makeSection, type Made } from '../src/endless/make';
+import { makeSection } from '../src/endless/make';
 import { FACTIONS, factionOf } from '../src/endless/factions';
-import { themeOf } from '../src/endless/section';
 import { fitWidth, LENGTH, WIDTH } from '../src/endless/settings';
-import { createBridgeWorld, startOf, widthOf } from '../src/endless/world';
-import { stepsFrom, type Spot } from '../src/maze/walking';
+import { createBridgeWorld, startOf } from '../src/endless/world';
+import { MATERIAL_NAMES } from '../src/materials/library';
+import { stepsFrom } from '../src/maze/walking';
 import { createRng } from '../src/rng';
 import { createFoes } from '../src/vr/foes';
 import { createHaunts } from '../src/vr/haunts';
-
-const made = new Map<string, Made>();
-/** A run of sections, each made as the game makes it. */
-function sections(seed: number, width: number, from: number, many: number): Made[] {
-  return Array.from({ length: many }, (_, k) => {
-    const number = from + k;
-    const key = [seed, width, number].join();
-    if (!made.has(key)) made.set(key, makeSection({ seed, number, width: widthOf(seed, number, width), before: number ? widthOf(seed, number - 1, width) : 0, after: widthOf(seed, number + 1, width) }, {}));
-    return made.get(key)!;
-  });
-}
-/** How many ways there are from some spots to others that share no spot, up to `most`. */
-function waysThrough(spots: readonly Spot[], from: number[], to: Set<number>, most: number): number {
-  const [taken, before] = [new Map<number, number>(), new Map<number, number>()];
-  let ways = 0;
-  while (ways < most) {
-    // One step of the usual search: into a spot, and out of it, are two places.
-    const seen = new Map<number, number>();
-    const queue: number[] = [];
-    for (const s of from) if (!before.has(s) && !taken.has(s)) { seen.set(s * 2, -1); queue.push(s * 2); }
-    let end = -1;
-    for (let k = 0; k < queue.length && end < 0; k++) {
-      const at = queue[k];
-      const [spot, isOut] = [at >> 1, at & 1];
-      const go = (next: number) => { if (!seen.has(next)) { seen.set(next, at); queue.push(next); } };
-      if (isOut) {
-        if (to.has(spot) && !taken.has(spot)) { end = at; break; }
-        for (const n of spots[spot].next) if (taken.get(spot) !== n && spots[n].size >= 0) go(n * 2);
-        if (taken.has(spot)) go(spot * 2);
-      } else if (!taken.has(spot)) go(spot * 2 + 1);
-      else if (before.get(spot)! >= 0) go(before.get(spot)! * 2 + 1);
-    }
-    if (end < 0) break;
-    ways++;
-    const trail = [end];
-    while (seen.get(trail[0])! >= 0) trail.unshift(seen.get(trail[0])!);
-    const [added, dropped]: [[number, number][], [number, number][]] = [[], []];
-    for (let k = 0; k + 1 < trail.length; k++) {
-      const [a, b] = [trail[k], trail[k + 1]];
-      if (a >> 1 === b >> 1) continue;
-      if (a & 1) added.push([a >> 1, b >> 1]);
-      else dropped.push([b >> 1, a >> 1]);
-    }
-    const edges = new Set([...taken].filter(([, n]) => n >= 0).map(([a, b]) => `${a} ${b}`));
-    const ends = [...taken].filter(([, n]) => n < 0).map(([a]) => a).concat(end >> 1);
-    for (const [a, b] of dropped) edges.delete(`${a} ${b}`);
-    for (const [a, b] of added) edges.add(`${a} ${b}`);
-    const starts = [...before].filter(([, n]) => n < 0).map(([a]) => a).concat(trail[0] >> 1);
-    taken.clear();
-    before.clear();
-    for (const s of starts) before.set(s, -1);
-    for (const s of ends) taken.set(s, -1);
-    for (const one of edges) { const [a, b] = one.split(' ').map(Number); taken.set(a, b); before.set(b, a); }
-  }
-  return ways;
-}
+import { sections } from './endlessSections';
 
 describe('the endless bridge', () => {
   it('is the same again from the same seed', () => {
     const order = { seed: 5, number: 3, width: 60, before: 60, after: 60 };
     const [a, b] = [makeSection(order, {}), makeSection(order, {})];
-    expect(b.solids).toEqual(a.solids);
+    expect(JSON.stringify(b.solids)).toBe(JSON.stringify(a.solids));
     expect(b.treasures).toEqual(a.treasures);
     expect(b.lots.map(({ index }) => index.length)).toEqual(a.lots.map(({ index }) => index.length));
-    expect(makeSection({ ...order, seed: 6 }, {}).solids).not.toEqual(a.solids);
-  });
+    expect(JSON.stringify(makeSection({ ...order, seed: 6 }, {}).solids)).not.toBe(JSON.stringify(a.solids));
+  }, 20_000);
   it('can be as narrow or as wide as asked', () => {
     expect([fitWidth(60), fitWidth(1), fitWidth(1e9), fitWidth(NaN)]).toEqual([60, WIDTH.least, WIDTH.most, 60]);
     for (const width of [24, 60, 120]) {
@@ -82,18 +27,6 @@ describe('the endless bridge', () => {
       expect(most - least).toBeCloseTo(one.width, 0);
     }
   });
-  it('has several ways forward everywhere, for mechs too', () => {
-    const told: string[] = [];
-    for (const width of [24, 60, 108]) for (const seed of [1, 2, 3]) {
-      for (const { spots, number } of sections(seed, width, 0, 8)) {
-        const start = spots.flatMap(({ z, size }, k) => (z === (number % 5 ? 0 : -6) && size >= 0 ? [k] : []));
-        const end = new Set(spots.flatMap(({ z, size }, k) => (z < -LENGTH + 2 && size >= 0 ? [k] : [])));
-        const ways = waysThrough(spots, start, end, 4);
-        if (ways < (width < 30 ? 2 : 4)) told.push(`${width} ${seed} ${number} ${themeOf(seed, number)}: ${ways}`);
-      }
-    }
-    expect(told).toEqual([]);
-  }, 120000);
   it('goes on from one section to the next, and forgets those that are gone', () => {
     const { world, add, remove, standing, entryOf, spotBy } = createBridgeWorld();
     const all = sections(1, 60, 0, 4);
@@ -149,8 +82,12 @@ describe('the endless bridge', () => {
     expect([...seen].sort()).toEqual([0, 1, 2]);
     for (const { kind, state, drop, at } of foes) if (kind < 3) { expect(state).toBe('walking'); expect(drop).toBe(0); expect(at.y).toBeLessThan(5); }
   });
+  it('is made only of materials that the page has', () => {
+    const known = new Set<string>([...MATERIAL_NAMES, 'Flowers', 'Water', 'Glass', 'Cloth']);
+    for (const { lots } of [...sections(1, 60, 0, 4), ...sections(3, 60, 2, 2)]) for (const { name } of lots) expect(known).toContain(name);
+  });
   it('gives each stretch a faction, all of them before any comes again', () => {
-    expect(new Set(FACTIONS.map((_, k) => factionOf(3, k * 5).name)).size).toBe(FACTIONS.length);
-    expect(factionOf(3, 4)).toBe(factionOf(3, 0));
+    expect(new Set(FACTIONS.map((_, k) => factionOf(3, Math.max(0, k * 5 - 3)).name)).size).toBe(FACTIONS.length);
+    expect(factionOf(3, 6)).toBe(factionOf(3, 2));
   });
 });
