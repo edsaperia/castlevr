@@ -630,7 +630,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const isAway = isPaused || trip?.phase === 'away' || trip?.phase === 'out';
     const passed = isPaused ? 0 : frame;
     seconds += passed;
-    const looked = desk.isOn() ? desk.look(isPaused) : 0;
+    const looked = desk.isOn() ? desk.look(isPaused, frame) : 0;
     if (isPlaying()) {
       walk(isAway && !fall ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
       const side = turnOf(stickOf('right').x, isAway ? 0 : frame) + (isAway ? 0 : looked);
@@ -701,8 +701,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   /** Starts without a headset, with the mouse and keys. */
   function playHere() {
     sounds.wake();
-    desk.grab();
-    hoard.tell('Press Esc to pause', 'and to make the mechs friendly, hostile or gone');
+    desk.start();
+    hoard.tell('Press Esc or Start to pause', 'and to make the mechs friendly, hostile or gone');
   }
 
   return { button: VRButton.createButton(renderer), playHere, rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {

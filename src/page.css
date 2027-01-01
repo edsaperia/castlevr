@@ -33,11 +33,11 @@ body {
 
 /* Playing without a headset: nothing over the picture but a dot where both hands aim. */
 .at-desk #help,
-.is-held #VRButton {
+.is-playing #VRButton {
   display: none !important;
 }
 
-.is-held::after {
+.is-playing::after {
   content: '';
   position: fixed;
   inset: 50% auto auto 50%;
@@ -48,4 +48,8 @@ body {
   border-radius: 50%;
   background: #fff;
   pointer-events: none;
+}
+
+.is-playing #view {
+  cursor: none;
 }

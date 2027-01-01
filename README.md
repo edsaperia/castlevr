@@ -10,7 +10,7 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
   where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the endless bridge.
 
-To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses. All else is the same.
+To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
 
 Clouds gather low, and most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 
