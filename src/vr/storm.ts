@@ -1,6 +1,7 @@
 // What is seen, heard and felt of the lightning: a hand that points at a cloud draws it out, and one that points anywhere else lets it
 // go there.
 import * as THREE from 'three';
+import { COSTS, createChamber, TOGETHER, type Came, type SentryKind } from './chamber';
 import { aimOf } from './desk';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng } from '../rng';
@@ -9,6 +10,7 @@ import { createArcs } from './arcs';
 import { CLOUD_RADIUS, createClouds, type Cloud, type Spot } from './clouds';
 import type { Glows } from './glows';
 import { createShard, TIP, type Shard } from './shards';
+import type { SentriesShown } from './sentriesShown';
 import type { Sounds } from './sounds';
 
 /** A brilliant white, with only a breath of blue in the glow round it. */
@@ -20,6 +22,10 @@ export const MOST_BOLTS = 30;
 /** Seconds that a bolt let go is seen, and the least from one to the next: a light must never flash more than three times a second. */
 const SHOT = 0.35;
 const BETWEEN_SHOTS = 0.45;
+/** A sentry goes so many times as fast as the hands that throw it, and no faster than this, in metres a second; and with a key, so fast ahead and up. */
+const THROWS = { times: 1.8, most: 17, ahead: 9, up: 2.5 };
+/** Seconds over which the pace of the hands is taken. */
+const PACED = 0.09;
 /** How fast the light of a bolt falls off: a little slower than in life, or only the nearest stones would show it. */
 const FALLS = 1.4;
 /** Clouds that pour at once are each drawn with three arcs, for as many as this: nobody presses faster. */
@@ -90,6 +96,10 @@ export interface Storm {
   shake(): void;
   /** How many bolts are held. */
   power(): number;
+  /** Makes a sentry without the hands' gesture, turns it into another, or takes it back. A trigger throws it. */
+  make(kind: SentryKind): void;
+  /** Gives back what a sentry cost. */
+  refund(): void;
 }
 
 export interface StormParts {
@@ -108,9 +118,13 @@ export interface StormParts {
   strike(from: THREE.Vector3, way: THREE.Vector3, farthest: number): THREE.Vector3 | undefined;
   /** Whether a hand points at something to shoot, rather than at a cloud beyond it. */
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
+  sentries: Pick<SentriesShown, 'hold' | 'throwOne'>;
+  head: THREE.Object3D;
+  /** Hears that there are too few bolts for a sentry. */
+  tooFew(): void;
 }
 
-export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt }: StormParts): Storm {
+export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
   const object = new THREE.Group();
   const sky = createClouds(Math.random, placeOne);
   const geometry = cloudGeometry();
@@ -170,9 +184,91 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
   let isStill = false;
   function pull(hand: Hand) {
     if (isStill) return;
+    const kind = chamber.kind();
+    const came = chamber.press(hands.indexOf(hand), apartNow(), bolts);
+    if (came === 'thrown' && kind) return letGo(kind, hand);
+    if (came) return happens(came, hand);
     const cloud = pointedAt(hand);
     if (!cloud) fire(hand);
     else absorb(hand, cloud);
+  }
+  const chamber = createChamber();
+  const isThere = ({ gamepad, pointer }: Hand) => gamepad !== undefined && pointer.visible;
+  const [one, two, middle, apart, right, ahead] = Array.from({ length: 6 }, () => new THREE.Vector3());
+  /** Where the middle between the points was in the last few pictures, and how long each took. */
+  let trail: { at: THREE.Vector3; seconds: number }[] = [];
+  let wereTogether = false;
+  /** How far the points are apart, in metres, and in `middle`, `apart`, `right` and `ahead` where and how the player holds them. */
+  function apartNow(): number {
+    if (hands.length < 2 || !hands.every(isThere)) return Infinity;
+    tipOf(hands[0], one);
+    tipOf(hands[1], two);
+    middle.addVectors(one, two).multiplyScalar(0.5);
+    apart.subVectors(two, one).multiplyScalar(METRES_PER_UNIT);
+    right.setFromMatrixColumn(head.matrixWorld, 0);
+    ahead.set(right.z, 0, -right.x).normalize();
+    return apart.length();
+  }
+  /** As long as the hands are apart, but small enough to see past. */
+  const longNow = () => Math.min(0.7, Math.max(0.12, apart.length() * 0.95));
+  function happens(came: NonNullable<Came> | 'new' | 'other', hand?: Hand) {
+    const shaken = hand ? [hand] : hands;
+    if (came === 'poor') {
+      for (const own of hands) buzz(own, 0.2, 40);
+      tooFew();
+    } else if (came === 'joined') for (const own of hands) buzz(own, 0.4, 60);
+    else if (came === 'new') {
+      bolts -= COSTS;
+      sounds.play('pouring', 0.5, 1.5);
+      for (const own of hands) buzz(own, 0.8, 120);
+    } else if (came === 'other') {
+      sounds.play('fizz', 0.25, 1.3);
+      for (const own of shaken) buzz(own, 0.4, 50);
+    } else if (came === 'cancelled') {
+      refund();
+      sounds.play('pop', 0.4, 0.8);
+    }
+  }
+  const refund = () => { bolts = Math.min(MOST_BOLTS, bolts + COSTS); };
+  const dropIt = () => { if (chamber.drop()) refund(); };
+  /** The sentry goes the way that the hands do, or ahead if it was made with a key. */
+  function letGo(kind: SentryKind, by?: Hand) {
+    const pace = new THREE.Vector3();
+    if (by) {
+      aim(by);
+      pace.copy(pointing).multiplyScalar(THROWS.ahead).y += THROWS.up;
+    } else if (trail.length > 1) {
+      const time = trail.slice(1).reduce((sum, { seconds }) => sum + seconds, 0);
+      pace.subVectors(trail[trail.length - 1].at, trail[0].at).multiplyScalar((METRES_PER_UNIT * THROWS.times) / Math.max(time, 1e-3)).clampLength(0, THROWS.most);
+    }
+    sentries.throwOne(kind, middle, pace, longNow(), ahead);
+    sounds.play('thump', 0.35, 1.8);
+    for (const hand of hands) buzz(hand, 0.6, 80);
+  }
+  function release(hand: Hand) {
+    const kind = chamber.kind();
+    const came = chamber.release(hands.indexOf(hand), apartNow());
+    if (came === 'thrown' && kind) letGo(kind);
+    else if (came) happens(came, hand);
+  }
+  /** The sentry between the hands, and a light at their points while they are together. It gives whether they are busy with that. */
+  function passChamber(seconds: number): boolean {
+    const far = apartNow();
+    if (far === Infinity) {
+      dropIt();
+      return false;
+    }
+    trail.push({ at: middle.clone(), seconds });
+    while (trail.length > 2 && trail.slice(1).reduce((sum, one) => sum + one.seconds, 0) > PACED) trail.shift();
+    const came = chamber.move(apart, right);
+    if (came) happens(came);
+    const isTogether = far < TOGETHER;
+    if (isTogether && !wereTogether && !chamber.isGoing() && bolts >= COSTS) for (const hand of hands) buzz(hand, 0.25, 40);
+    wereTogether = isTogether;
+    const kind = chamber.kind();
+    if (kind) sentries.hold(kind, middle, longNow(), ahead);
+    else if (chamber.isGoing() || (isTogether && bolts >= COSTS)) glows.add(middle, metres(chamber.isGoing() ? 0.16 : 0.09), BLOOM, chamber.isGoing() ? 1.6 : 0.9);
+    return isTogether || chamber.isGoing();
   }
   function absorb(hand: Hand, cloud: Cloud) {
     sky.drain(cloud);
@@ -307,21 +403,34 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     clouds: sky.clouds,
     power: powerNow,
     put: sky.put,
-    clear: sky.clear,
-    hold(still: boolean) { isStill = still; },
+    clear() {
+      sky.clear();
+      dropIt();
+    },
+    hold(still: boolean) {
+      isStill = still;
+      if (still) dropIt();
+    },
+    make(kind) {
+      if (isStill || apartNow() === Infinity) return;
+      const came = chamber.pick(kind, bolts);
+      if (came) happens(came);
+    },
+    refund,
     shake() { for (const hand of hands) buzz(hand, 0.9, 250); },
     arm(pointer) {
       const shard = createShard();
       pointer.add(shard.object);
       const hand: Hand = { pointer, shard, side: 'none' };
       hands.push(hand);
-      const events = pointer as unknown as THREE.EventDispatcher<{ connected: { data: XRInputSource }; disconnected: object; selectstart: object }>;
+      const events = pointer as unknown as THREE.EventDispatcher<{ connected: { data: XRInputSource }; disconnected: object; selectstart: object; selectend: object }>;
       events.addEventListener('connected', ({ data }) => {
         hand.gamepad = data.gamepad;
         hand.side = data.handedness;
       });
       events.addEventListener('disconnected', () => { hand.gamepad = undefined; });
       events.addEventListener('selectstart', () => pull(hand));
+      events.addEventListener('selectend', () => release(hand));
     },
     draw(seconds, daylight, unit) {
       sky.pass(seconds, isLost);
@@ -365,7 +474,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
       nearLamp.intensity = near * unit ** FALLS;
       farLamp.intensity = far * unit ** FALLS;
 
-      const isThere = ({ gamepad, pointer }: Hand) => gamepad !== undefined && pointer.visible;
+      const isBusy = !isStill && passChamber(seconds);
       const hasBoth = hands.length > 1 && hands.every(isThere);
       if (hasBoth) drawBolts(hands[0], hands[1], seconds);
       const aimed = new Set<Cloud>();
@@ -373,7 +482,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
       for (const hand of hands) {
         const isHeld = !isStill && isThere(hand);
         const isPouring = pours.some((pour) => pour.hand === hand);
-        const cloud = isHeld ? pointedAt(hand) : undefined;
+        const cloud = isHeld && !isBusy ? pointedAt(hand) : undefined;
         if (cloud && !aimed.has(cloud)) {
           if (!teased.has(cloud)) buzz(hand, 0.35, 60);
           tease(cloud, aimed.size);

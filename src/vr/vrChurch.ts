@@ -36,10 +36,12 @@ import { createHunt, type Hunt } from './hunt';
 import { createHaunts } from './haunts';
 import { createLamps, type LampSite } from './lamps';
 import { createHoard, type Hoard } from './loot';
+import { COSTS } from './chamber';
 import { createDesk } from './desk';
 import { createMenu, wantsPause } from './menu';
 import { createSounds } from './sounds';
 import { hourAfter, stepOf, turnOf } from './steps';
+import { createSentriesShown, type SentriesShown } from './sentriesShown';
 import { createStorm, type Storm } from './storm';
 
 export interface VrChurch {
@@ -52,6 +54,7 @@ export interface VrChurch {
   hour(): number;
   renderer: THREE.WebGLRenderer;
   storm: Storm;
+  sentries: SentriesShown;
   hunt: Hunt;
   hoard: Hoard;
   menu: ReturnType<typeof createMenu>;
@@ -190,9 +193,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const steps = stepsFrom(spotBy(place), -1);
   const castleHaunts = createHaunts(Math.random, SPOTS.filter((_, k) => steps[k] >= 0), isSolid);
   let haunts = castleHaunts;
+  const sentries = createSentriesShown(hunt, glows, sounds, () => world, () => {
+    storm.refund();
+    hoard.tell('Your sentry is lost in the clouds', 'They have given you its bolts back');
+  });
   const storm: Storm = createStorm({
     placeOne: (others) => haunts.placeOne(head, others), taken: (at) => haunts.take(at), isLost: (at) => haunts.isLost(at, head),
     canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
+    sentries, head: camera, tooFew: () => hoard.tell(`A sentry takes ${COSTS} bolts`, 'Draw more out of the clouds'),
   });
 
   // The church's own lamps give way to the few that go about.
@@ -210,7 +218,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     else sites.push({ at: at.clone().setY(at.y + metres(0.2)), strength: 0.9 + size * 4, reach: metres(17) });
   }
   const lamps = createLamps(sites, fires, glows);
-  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
+  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, sentries.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
   const [heardRain, heardWind] = [sounds.goingOn('rain'), sounds.goingOn('wind')];
   const flicker = createFlicker(church.object);
 
@@ -353,6 +361,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       lamps.enter(sites, fires);
     }
     storm.clear();
+    sentries.clear();
     haunts = onBridge ? createHaunts(Math.random, bridge.floors, world.isSolid, 4) : castleHaunts;
     hunt.enter(world, onBridge ? bridge.factionAt : undefined);
     hoard.enter(onBridge ? bridge.loot : castleLoot);
@@ -468,7 +477,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     menu.arm(controller);
     rig.add(controller);
   }
-  const desk = createDesk(canvas, camera, [0, 1].map((k) => renderer.xr.getController(k)), (isPaused) => { if (isPaused !== menu.isOpen()) pause(isPaused); });
+  const desk = createDesk(canvas, camera, [0, 1].map((k) => renderer.xr.getController(k)), (isPaused) => { if (isPaused !== menu.isOpen()) pause(isPaused); }, (kind) => { if (!trip) storm.make(kind); });
   const isPlaying = () => renderer.xr.isPresenting || desk.isOn();
   // A thumbstick is the third and fourth of the standard axes; the first two are a touchpad's.
   const stickOf = (hand: XRHandedness) => ({ x: sticks[hand]?.axes[2] ?? 0, y: sticks[hand]?.axes[3] ?? 0 });
@@ -652,6 +661,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       const number = bridge.numberAt(place);
       if (bridge.keep(bridge.farOf(place))) {
         hunt.foes.forget();
+        sentries.forget();
         rain.forget();
       }
       if (!fall && !wanted.from && bridge.farOf(place) > best) best = bridge.farOf(place);
@@ -686,6 +696,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
     haunts.pass(passed);
     storm.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8, unit);
+    sentries.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8);
     if (isOnBridge) bridge.draw(seconds, frame, { x: head.x, y: head.y, z: head.z }, { horizon, light: daylight, fog: fogged });
     else maze.draw(seconds, { horizon, light: daylight });
     glows.end();
@@ -705,7 +716,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     hoard.tell('Press Esc or Start to pause', 'and to make the mechs friendly, hostile or gone');
   }
 
-  return { button: VRButton.createButton(renderer), playHere, rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {
+  return { button: VRButton.createButton(renderer), playHere, rig, hour: () => hour, renderer, storm, sentries, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {
     if (to === 'castle') toCastle();
     else toBridge(bridgeWidth, false);
   } };

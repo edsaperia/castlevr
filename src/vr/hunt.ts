@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { wear, type MechModel, type MechPaint } from '../mechs/models';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { LABYRINTH } from '../maze/space';
-import type { Place, World } from '../maze/walking';
-import { createFoes, FALLS_APART, GUNS, muzzleOf, strideOf, type Foe, type FoeKind, type Player, type Shot, type Ways } from './foes';
+import type { Place, Works, World } from '../maze/walking';
+import { createFoes, FALLS_APART, GUNS, halfOf, muzzleOf, strideOf, type Foe, type FoeKind, type Player, type Shot, type Ways } from './foes';
 import type { Glows } from './glows';
 import { createHearts } from './hearts';
 import type { Sounds } from './sounds';
@@ -53,6 +53,8 @@ export interface Hunt {
   strike(from: THREE.Vector3, way: THREE.Vector3, farthest: number): THREE.Vector3 | undefined;
   /** `hurt` is called as a shot hits the player. */
   draw(seconds: number, player: Player | undefined, hurt: () => void): void;
+  /** A burst has spread so wide round here, in metres, and breaks up what it reaches. Whom it has struck already is in `struck`. */
+  ring(place: Place, wide: number, high: number, struck: Set<unknown>): void;
   foes: ReturnType<typeof createFoes>;
   /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
   befriend(isFriendly: boolean): void;
@@ -196,6 +198,28 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     }
   }
 
+  /** A bolt or a burst strikes one of the machines that make mechs. */
+  function batter(works: Works, struck: THREE.Vector3) {
+    const { at: foot, key, castle } = works;
+    machines.jolt(key);
+    if (!foes.hitWorks(works)) return sounds.play(isFriendly ? 'pop' : 'thump', 2, 0.6, struck);
+    for (const by of [-1.6, 0, 1.6]) felled({ x: foot.x + by, y: foot.y + 5, z: foot.z + by / 2 }, 1);
+    if (isFriendly) { sounds.play('twinkle', 1.2, 0.8, struck); burstAt({ ...foot, y: foot.y + 3 }, 60); } else sounds.play('blast', 3, 0.55, struck);
+    ruined(foes.worksOf(castle));
+  }
+  /** One breaks up, blown this way. */
+  function slay(foe: Foe, blown: Place, struck: THREE.Vector3) {
+    foes.breakUp(foe, { x: blown.x, y: blown.y, z: blown.z });
+    const { at: foot, height } = foe;
+    felled(foot, height);
+    if (isFriendly) {
+      // It is all in fun: hearts come out, and the small ones giggle highest.
+      sounds.play(`giggle ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1.8, 1.4 - 0.16 * height, struck);
+      sounds.play('twinkle', 0.8, 1, struck);
+      burstAt({ ...foot, y: foot.y + height * 0.55 }, 30);
+    } else sounds.play('blast', 2.2, 1.25 - 0.12 * height, struck);
+  }
+
   return {
     object,
     foes,
@@ -217,26 +241,30 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       const machine = foes.worksHitBy(place, direction);
       if (machine && machine.far < (hit?.far ?? Infinity) && metres(machine.far - 0.2) <= farthest) {
         const struck = from.clone().addScaledVector(direction, metres(machine.far));
-        const { at: foot, key, castle } = machine.works;
-        machines.jolt(key);
-        if (!foes.hitWorks(machine.works)) { sounds.play(isFriendly ? 'pop' : 'thump', 2, 0.6, struck); return struck; }
-        for (const by of [-1.6, 0, 1.6]) felled({ x: foot.x + by, y: foot.y + 5, z: foot.z + by / 2 }, 1);
-        if (isFriendly) { sounds.play('twinkle', 1.2, 0.8, struck); burstAt({ ...foot, y: foot.y + 3 }, 60); } else sounds.play('blast', 3, 0.55, struck);
-        ruined(foes.worksOf(castle));
+        batter(machine.works, struck);
         return struck;
       }
       if (!hit || metres(hit.far) > farthest) return undefined;
-      foes.breakUp(hit.foe, { x: direction.x, y: direction.y, z: direction.z });
       const struck = from.clone().addScaledVector(direction, metres(hit.far));
-      const { at: foot, height } = hit.foe;
-      felled(foot, height);
-      if (isFriendly) {
-        // It is all in fun: hearts come out, and the small ones giggle highest.
-        sounds.play(`giggle ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1.8, 1.4 - 0.16 * height, struck);
-        sounds.play('twinkle', 0.8, 1, struck);
-        burstAt({ ...foot, y: foot.y + height * 0.55 }, 30);
-      } else sounds.play('blast', 2.2, 1.25 - 0.12 * height, struck);
+      slay(hit.foe, direction, struck);
       return struck;
+    },
+    ring(place, wide, high, struck) {
+      const middle = { ...place, y: place.y + 1 };
+      for (const foe of foes.foes) {
+        const [x, z] = [foe.at.x - place.x, foe.at.z - place.z];
+        const far = Math.hypot(x, z);
+        if (foe.state !== 'walking' || struck.has(foe) || far > wide + halfOf(foe, kinds) || foe.at.y > place.y + high || foe.at.y + foe.height < place.y - high) continue;
+        // A wall between them keeps it off.
+        if (far > 1 && !world.canSee(middle, { ...foe.at, y: foe.at.y + foe.height * 0.6 })) continue;
+        struck.add(foe);
+        slay(foe, { x: x / (far || 1), y: 0.3, z: z / (far || 1) }, inUnits({ ...foe.at, y: foe.at.y + foe.height / 2 }, new THREE.Vector3()));
+      }
+      for (const works of world.works?.() ?? []) {
+        if (struck.has(works.key) || !foes.leftOf(works.key) || Math.hypot(works.at.x - place.x, works.at.z - place.z) > wide + 1.5 || Math.abs(works.at.y - place.y) > high) continue;
+        struck.add(works.key);
+        batter(works, inUnits({ ...works.at, y: works.at.y + 1.5 }, new THREE.Vector3()));
+      }
     },
     draw(seconds, player, hurt) {
       sinceOof += seconds;

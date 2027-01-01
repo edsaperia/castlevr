@@ -6,7 +6,7 @@ castles all across it, and lands that change at them (season, weather, stone, an
 ## The endless bridge
 
 - **More to come across** (step 4): more kinds of outdoor places, and tuning. Mechs get tougher, and storms bring more clouds and more mechs.
-- **Sentries**: build automated sentries and place them.
+- **Sentries**: more kinds; mechs that shoot at them, and break them.
 
 ## Thunder jump
 

@@ -10,7 +10,12 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
   where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the endless bridge.
 
-To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
+**Sentries** fight for you. Put the points of your wands together, pull both triggers, and draw the points apart: to the sides for a gatling (three
+turning wands, rapid and inaccurate, 40 m), ahead and back for a sniper (one long wand, slow and sure, 200 m), up and down for a mortar (orbs over the walls, which burst into a
+ring, 15 to 120 m). Let a trigger go as you throw, and it floats at head height where it lands. Points together again takes it back. One costs five bolts. They stay until
+the bridge behind you goes, nothing destroys them, and they only aim at mechs, though a factory that they hit takes the damage.
+
+To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses; 1, 2 and 3 make a sentry, a click throws it, and the same key takes it back. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, its cross makes sentries (to the side, down and up), and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
 
 Clouds gather low, and most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 
