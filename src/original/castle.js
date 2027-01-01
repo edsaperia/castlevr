@@ -1,4 +1,5 @@
 // Made by `tools/original/bring.mjs` from github.com/edsaperia/castle: change it there, not here.
+import * as Exact from '../exact';
 // ../edsaperia/castle/src/rng.ts
 /** The same seed (a whole number, taken modulo 2^32) always gives the same sequence. The algorithm is mulberry32. */
 function createRng(seed) {
@@ -3623,7 +3624,7 @@ function withClimbingTower(plan) {
 	const isOpen = (cell) => {
 		if (cell < 0) return true;
 		const [x, y] = centreOf(lattice, cell);
-		return !built.has(id(cell)) && Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) > halfWidth + 2;
+		return !built.has(id(cell)) && Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) > halfWidth + 2;
 	};
 	const gates = plan.gates.map(({ edge: [p, q] }) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
 	const passage = plan.underground?.wayUnder;
@@ -3818,7 +3819,7 @@ function findCorridors(lattice, nets, costOf, effort, rng, imagesOf) {
 	const found = nets.map(() => []);
 	let waiting = nets.flatMap((net, i) => touching(net) ? [] : [i]);
 	for (let round = 0; round < ROUNDS; round++) {
-		const crowding = .5 * 1.35 ** round;
+		const crowding = .5 * Exact.pow(1.35, round);
 		for (const i of waiting) {
 			if (effort.left-- <= 0) throw new OutOfEffort();
 			mark(found[i], -1);
@@ -5654,7 +5655,7 @@ var LayoutMaker = class {
 		if (paths.length === 0 && this.topology.stairwells) return;
 		const stairs = paths.map((path) => sites.get(path));
 		const ringRound = (a, b) => {
-			const turn = ({ at }) => Math.atan2(lattice.b(at) - b, lattice.a(at) - a);
+			const turn = ({ at }) => Exact.atan2(lattice.b(at) - b, lattice.a(at) - a);
 			return stairs.slice().sort((x, y) => turn(x) - turn(y));
 		};
 		let orders;
@@ -5731,7 +5732,7 @@ var LayoutMaker = class {
 	/** The angle between two cells as seen from a third, from 0 to π. */
 	turnBetween(from, one, other) {
 		const { lattice } = this;
-		const angle = (cell) => Math.atan2(lattice.b(cell) - lattice.b(from), lattice.a(cell) - lattice.a(from));
+		const angle = (cell) => Exact.atan2(lattice.b(cell) - lattice.b(from), lattice.a(cell) - lattice.a(from));
 		const turn = Math.abs(angle(one) - angle(other));
 		return Math.min(turn, 2 * Math.PI - turn);
 	}
@@ -7215,7 +7216,7 @@ var RoundLayoutMaker = class extends LayoutMaker {
 			[0, -1],
 			[0, 1]
 		].filter(([x, y]) => hall.includes(lattice.at(4 * x, 4 * y)));
-		const turn = (x, y) => (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
+		const turn = (x, y) => (Exact.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
 		return String(this.arms.filter(([x, y]) => turn(x, y) < turn(a, b)).length % this.arms.length);
 	}
 	arms;
@@ -7281,7 +7282,7 @@ function findWayUnder(plan, only) {
 			HALF$1
 		].every((aside) => {
 			const [x, y] = [middle[0] + out[0] * far - out[1] * aside, middle[1] + out[1] * far + out[0] * aside];
-			if (Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) < halfWidth + HALF$1) return false;
+			if (Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth + HALF$1) return false;
 			const id = cellAt(cuts, cells, x, y);
 			return id === void 0 || !below.has(id) && !sunken.has(id);
 		});
@@ -7368,7 +7369,7 @@ function below(plan) {
 	/** In a river or a gorge, or on its bank. */
 	const isWet = (id) => [id, ...besideOf(cells.get(id)).map((one) => one.id)].some((one) => {
 		const [x, y] = cells.get(one).centre;
-		return Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) < halfWidth;
+		return Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth;
 	});
 	const isWay = (floor, one, other) => plan.openings.some((way) => way.floor === floor && way.between.includes(one) && way.between.includes(other ?? ""));
 	const passage = plan.underground.wayUnder?.room;
@@ -8005,7 +8006,7 @@ var Digger = class {
 	}
 	overChannel() {
 		const { angle, halfWidth } = this.plan.channel;
-		return [...this.cells.values()].filter(({ centre: [x, y] }) => Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) < halfWidth).map(({ id }) => id);
+		return [...this.cells.values()].filter(({ centre: [x, y] }) => Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth).map(({ id }) => id);
 	}
 	/** Whether there is earth to dig here: under a room or a court, never under the curtain wall or beside a river or a gorge. */
 	isFree(floor, cell) {
@@ -8787,7 +8788,7 @@ function archHeight(x, halfSpan, rise) {
 	return Math.sqrt(Math.max(0, radius ** 2 - (radius - x) ** 2));
 }
 /** From 0 to 1, closer together at the start, where an arch is steepest. */
-var archStops = (count) => Array.from({ length: count + 1 }, (_, i) => 1 - Math.cos(i / count * (Math.PI / 2)));
+var archStops = (count) => Array.from({ length: count + 1 }, (_, i) => 1 - Exact.cos(i / count * (Math.PI / 2)));
 Math.sqrt(3) / 2;
 // ../edsaperia/castle/src/doorFitting.ts
 var DOOR = {
@@ -8939,7 +8940,7 @@ function addWalkways(plan, overlooks = []) {
 var FLOOR$2 = 2;
 var turnAt$1 = (one, next) => {
 	const [[ax, ay], [bx, by]] = [direction(...one.edge), direction(...next.edge)];
-	return Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+	return Exact.atan2(ax * by - ay * bx, ax * bx + ay * by);
 };
 /** Whether a walkway goes on round a corner into its next side, turning towards its open side as in the corner of a court. */
 var isInnerCorner = (one, next) => one !== void 0 && next !== void 0 && turnAt$1(one, next) > .1;
@@ -9873,7 +9874,7 @@ var Storeys = class {
 			angle: 0,
 			halfWidth: 0
 		};
-		this.channel = new Set([...this.cells.values()].filter(({ centre: [x, y] }) => Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) < halfWidth).map(({ id }) => id));
+		this.channel = new Set([...this.cells.values()].filter(({ centre: [x, y] }) => Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth).map(({ id }) => id));
 		for (const { floor, solid } of plan.floors) for (const cell of solid) this.fill(floor, cell, "solid");
 		for (const [floor, cell] of towers) this.fill(floor, cell, "solid");
 		let highest = Math.max(plan.floors.length, ...towers.map(([floor]) => floor));
@@ -10011,7 +10012,7 @@ var Storeys = class {
 				to[0] - at[0],
 				to[1] - at[1]
 			];
-			const angle = Math.atan2(bx * ay - by * ax, ax * bx + ay * by);
+			const angle = Exact.atan2(bx * ay - by * ax, ax * bx + ay * by);
 			return isEnd && angle > 0 && angle < 1.2;
 		});
 	}
@@ -10133,7 +10134,7 @@ function turnAt(from, at, to) {
 		to[0] - at[0],
 		to[1] - at[1]
 	];
-	return Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+	return Exact.atan2(ax * by - ay * bx, ax * bx + ay * by);
 }
 var nameOf = (turn) => Math.abs(turn) < .42 ? "straight on" : `${Math.abs(turn) > 1.9 ? "sharp " : ""}${turn > 0 ? "left" : "right"}`;
 // ../edsaperia/castle/src/castle/askedRooms.ts
@@ -10922,7 +10923,7 @@ var before$1 = ({ middle: [x, y], inwards: [ix, iy] }, along, out, up) => ({
 	z: -(y - ix * along + iy * out)
 });
 /** The turn of a part that faces so. */
-var facing$1 = ([x, y]) => Math.atan2(y, x);
+var facing$1 = ([x, y]) => Exact.atan2(y, x);
 // ../edsaperia/castle/src/castle/machines/millPlace.ts
 /** How far out from the wall the wheel's middle is, over the river. */
 var WHEEL_OUT = 1.2 + 2 * HALF_WALL;
@@ -11095,7 +11096,7 @@ function millLantern(storeys, room) {
 			y + iy * deep - ix * aside,
 			.62
 		],
-		facing: Math.atan2(iy, ix)
+		facing: Exact.atan2(iy, ix)
 	};
 }
 // ../edsaperia/castle/src/castle/machines/wheelPlace.ts
@@ -11670,8 +11671,8 @@ function vault(maker, outline, centre, base, floorsHigh, isOpen, reachAt = NO_RE
 		4,
 		5
 	].map((i) => [
-		centre[0] + .12 * Math.cos(i * Math.PI / 3),
-		centre[1] + .12 * Math.sin(i * Math.PI / 3),
+		centre[0] + .12 * Exact.cos(i * Math.PI / 3),
+		centre[1] + .12 * Exact.sin(i * Math.PI / 3),
 		base + crown - RIB.deep
 	]);
 	const tip = [...centre, base + crown - RIB.deep - .07];
@@ -11809,7 +11810,7 @@ var NEWEL_RADIUS = .13;
 var SPIRAL_STEPS_PER_SIDE = 3;
 /** Where a ray from the centre leaves a convex outline. */
 function rayEnd(outline, centre, angle) {
-	const d = [Math.cos(angle), Math.sin(angle)];
+	const d = [Exact.cos(angle), Exact.sin(angle)];
 	let reach = 1e400;
 	outline.forEach((p, i) => {
 		const q = outline[(i + 1) % outline.length];
@@ -11826,13 +11827,13 @@ function rayEnd(outline, centre, angle) {
 function spiralSteps(octagon, centre, landing) {
 	const inner = insetOutline(octagon, WALL_THICKNESS);
 	const corner = inner[(landing + 1) % inner.length];
-	const start = Math.atan2(corner[1] - centre[1], corner[0] - centre[0]);
+	const start = Exact.atan2(corner[1] - centre[1], corner[0] - centre[0]);
 	const wedge = (from, to) => [
 		...[
 			from,
 			(from + to) / 2,
 			to
-		].map((angle) => [centre[0] + NEWEL_RADIUS * Math.cos(angle), centre[1] + NEWEL_RADIUS * Math.sin(angle)]),
+		].map((angle) => [centre[0] + NEWEL_RADIUS * Exact.cos(angle), centre[1] + NEWEL_RADIUS * Exact.sin(angle)]),
 		rayEnd(inner, centre, to),
 		rayEnd(inner, centre, from)
 	];
@@ -12036,8 +12037,8 @@ function halfWall(maker, frame, { material, mitres, hole, glass, surround = true
 	});
 }
 function cornerOf(before, at, after) {
-	const from = Math.atan2(after[1] - at[1], after[0] - at[0]);
-	let to = Math.atan2(before[1] - at[1], before[0] - at[0]);
+	const from = Exact.atan2(after[1] - at[1], after[0] - at[0]);
+	let to = Exact.atan2(before[1] - at[1], before[0] - at[0]);
 	while (to <= from + 1e-9) to += 2 * Math.PI;
 	return {
 		at,
@@ -12050,8 +12051,8 @@ function pier(maker, material, { at: [x, y], from, to }, base, profile) {
 	const count = Math.max(1, Math.round((to - from) / (Math.PI / 4)));
 	const angles = Array.from({ length: count + 1 }, (_, i) => from + (to - from) * i / count);
 	const place = (angle, [r, z]) => [
-		x + r * Math.cos(angle),
-		y + r * Math.sin(angle),
+		x + r * Exact.cos(angle),
+		y + r * Exact.sin(angle),
 		base + z
 	];
 	for (let i = 1; i < angles.length; i++) for (let j = 1; j < profile.length; j++) {
@@ -12205,9 +12206,9 @@ function straightFlight(maker, foot, head, width, base) {
 function stepBefore(plan, cell, floor, side) {
 	if (!plan.stairs.some(({ kind, bottom }) => kind === "spiral" && bottom.floor === floor && bottom.cell === cell.id)) return void 0;
 	const { centre } = cell;
-	const angleOf = ([x, y]) => Math.atan2(y - centre[1], x - centre[0]);
+	const angleOf = ([x, y]) => Exact.atan2(y - centre[1], x - centre[0]);
 	const at = angleOf([(side.from[0] + side.to[0]) / 2, (side.from[1] + side.to[1]) / 2]);
-	const off = (angle) => Math.abs(Math.atan2(Math.sin(angle - at), Math.cos(angle - at)));
+	const off = (angle) => Math.abs(Exact.atan2(Exact.sin(angle - at), Exact.cos(angle - at)));
 	const { steps } = spiralSteps(cell.cell.outline, centre, landingOf(plan, floor, cell));
 	const [nearest] = steps.map(({ top, outline: [, middle] }) => ({
 		top,
@@ -13085,8 +13086,8 @@ var lamp = (kind, room, at, facing, chain = 0) => {
 		chain,
 		facing,
 		light: [
-			at[0] + Math.cos(facing) * out,
-			at[1] + Math.sin(facing) * out,
+			at[0] + Exact.cos(facing) * out,
+			at[1] + Exact.sin(facing) * out,
 			at[2] + up
 		],
 		strength,
@@ -13108,7 +13109,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 			(side.from[0] + side.to[0]) / 2 + n[0] * HALF_WALL,
 			(side.from[1] + side.to[1]) / 2 + n[1] * HALF_WALL,
 			height
-		], Math.atan2(n[1], n[0]));
+		], Exact.atan2(n[1], n[0]));
 	};
 	const pick = (items, name) => items[Math.floor(chance(name) * items.length)];
 	/** A torch every so many cells of a room, on its plain walls. */
@@ -13125,10 +13126,10 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 		if (!plan.stairs.find(({ kind, bottom }) => kind === "spiral" && bottom.floor === floor && bottom.cell === id)) return 0;
 		const own = storeys.cells.get(id);
 		const { centre } = own;
-		const angleOf = ([x, y]) => Math.atan2(y - centre[1], x - centre[0]);
+		const angleOf = ([x, y]) => Exact.atan2(y - centre[1], x - centre[0]);
 		const { steps } = spiralSteps(own.cell.outline, centre, landingOf(plan, floor, own));
 		const at = angleOf([(wall.from[0] + wall.to[0]) / 2, (wall.from[1] + wall.to[1]) / 2]);
-		const off = (angle) => Math.abs(Math.atan2(Math.sin(angle - at), Math.cos(angle - at)));
+		const off = (angle) => Math.abs(Exact.atan2(Exact.sin(angle - at), Exact.cos(angle - at)));
 		const middles = steps.map(({ top, outline: [, middle] }) => ({
 			top,
 			by: off(angleOf(middle))
@@ -13169,11 +13170,11 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 				const { at, from, to } = cornerOf(before.from, side.from, side.to);
 				const half = (to - from) / 2;
 				if (half < .7 || half > 1.3) return [];
-				const out = (HALF_WALL + FROM_WALLS) / Math.sin(half);
+				const out = (HALF_WALL + FROM_WALLS) / Exact.sin(half);
 				const facing = from + half;
 				return [lamp("Floor candelabrum", room.id, [
-					at[0] + Math.cos(facing) * out,
-					at[1] + Math.sin(facing) * out,
+					at[0] + Exact.cos(facing) * out,
+					at[1] + Exact.sin(facing) * out,
 					(room.floor - 1) * FLOOR$3
 				], facing)];
 			});
@@ -13330,29 +13331,29 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 		const { edge: [p, q], inward } = plan.gates[i];
 		const entrance = entrancesOf(plan)[i];
 		const { gatehouse, porch, along: [ax, ay], out } = entrance;
-		if (gatehouse) return [-1, 1].map((side) => lamp("Wall torch", null, [...outOfFrame(entrance, side * gatehouse.passage.halfWidth, gatehouse.passage.length / 2), TORCH_HEIGHT], Math.atan2(-side * ay, -side * ax)));
-		if (porch) return [-1, 1].map((side) => lamp("Wall torch", null, [...outOfFrame(entrance, side * 1.08, BACK_FACE), TORCH_HEIGHT], Math.atan2(out[1], out[0])));
+		if (gatehouse) return [-1, 1].map((side) => lamp("Wall torch", null, [...outOfFrame(entrance, side * gatehouse.passage.halfWidth, gatehouse.passage.length / 2), TORCH_HEIGHT], Exact.atan2(-side * ay, -side * ax)));
+		if (porch) return [-1, 1].map((side) => lamp("Wall torch", null, [...outOfFrame(entrance, side * 1.08, BACK_FACE), TORCH_HEIGHT], Exact.atan2(out[1], out[0])));
 		const along = direction(p, q);
 		const middle = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
 		return [-1, 1].map((side) => lamp("Wall torch", null, [
 			middle[0] + along[0] * side * .8 - inward[0] * (HALF_WALL + .02),
 			middle[1] + along[1] * side * .8 - inward[1] * (HALF_WALL + .02),
 			TORCH_HEIGHT
-		], Math.atan2(-inward[1], -inward[0])));
+		], Exact.atan2(-inward[1], -inward[0])));
 	}
 	/** A lantern either side of the front gate, on the stone that one comes up to: the towers of its gatehouse, or the buttresses on its porch's corners. */
 	function gateLanterns() {
 		const entrance = entrancesOf(plan)[0];
 		const { gatehouse, porch, out } = entrance;
-		const straight = Math.atan2(out[1], out[0]);
+		const straight = Exact.atan2(out[1], out[0]);
 		if (gatehouse) {
 			const { aside, out: far, radius } = gatehouse.drums;
 			return [-1, 1].map((side) => {
 				const turned = straight + side * ON_DRUM;
 				const [x, y] = outOfFrame(entrance, side * aside, far);
 				return lamp("Lantern", null, [
-					x + Math.cos(turned) * radius,
-					y + Math.sin(turned) * radius,
+					x + Exact.cos(turned) * radius,
+					y + Exact.sin(turned) * radius,
 					LANTERN_HEIGHT.gatehouse
 				], turned);
 			});
@@ -13374,7 +13375,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 			middle[0] + along[0] * aside - inwards[0] * HALF_WALL,
 			middle[1] + along[1] * aside - inwards[1] * HALF_WALL,
 			window.foot + up - LANTERN.light
-		], Math.atan2(-inwards[1], -inwards[0]))];
+		], Exact.atan2(-inwards[1], -inwards[0]))];
 	}
 	/** A lantern beside the vine nearest the front gate, for its leaves are lost in the dark otherwise. */
 	function plantLantern() {
@@ -13387,7 +13388,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 			middle[0] + along[0] * aside + out[0] * far,
 			middle[1] + along[1] * aside + out[1] * far,
 			BY_VINE.height
-		], Math.atan2(out[1], out[0]))];
+		], Exact.atan2(out[1], out[0]))];
 	}
 	/** The lamps in the open. Where the lanterns leave too few for two torches at every other gate, each has one. */
 	function outdoorLamps() {
@@ -13593,7 +13594,7 @@ var HAIR = .004;
 var GAP = .45;
 /** A rectangle by the middle of its back, how far it goes to each side and out from there, and the way it faces. */
 var standing = ([x, y], facing, width, depth, from = 0) => {
-	const [fx, fy] = [Math.cos(facing), Math.sin(facing)];
+	const [fx, fy] = [Exact.cos(facing), Exact.sin(facing)];
 	return {
 		at: [x + fx * (from + depth / 2), y + fy * (from + depth / 2)],
 		run: [-fy, fx],
@@ -13915,7 +13916,7 @@ var RoomFloor = class {
 	/** Stands a piece against a wall, in its middle or as near one end as it goes. */
 	against({ side: { from, to, length } }, size, isMiddle) {
 		const [d, n] = [direction(from, to), leftOf$1(direction(from, to))];
-		const facing = Math.atan2(n[1], n[0]);
+		const facing = Exact.atan2(n[1], n[0]);
 		const most = length / 2 - HALF_WALL - size.width / 2;
 		if (most < 0) return void 0;
 		const count = Math.ceil(most / .11);
@@ -13950,7 +13951,7 @@ var RoomFloor = class {
 			far: Math.hypot(at[0] - middle[0], at[1] - middle[1])
 		})).sort((a, b) => a.far - b.far);
 		for (const { at: [x, y] } of from.slice(0, 120)) for (const facing of ways) {
-			const back = [x - Math.cos(facing) * size.depth / 2, y - Math.sin(facing) * size.depth / 2];
+			const back = [x - Exact.cos(facing) * size.depth / 2, y - Exact.sin(facing) * size.depth / 2];
 			const body = standing(back, facing, size.width, size.depth);
 			if (!this.hasRoomFor(body, size.height, [grown(body, size.front)], true)) continue;
 			this.keep(body, []);
@@ -14226,7 +14227,7 @@ function bridgeWorks(bridge, isIndoors) {
 		z: -(py + wy * on + wx * aside)
 	});
 	/** Facing on over it, and back. */
-	const [on, back] = [Math.atan2(wx, -wy), Math.atan2(-wx, wy)];
+	const [on, back] = [Exact.atan2(wx, -wy), Exact.atan2(-wx, wy)];
 	const leaf = (id, at, yaw, after) => ({
 		id,
 		kind: "works",
@@ -14433,7 +14434,7 @@ function chooseBlindWays({ storeys, chance }) {
 function doorFootprint({ at, facing, block }) {
 	if (!block) return null;
 	const middle = (block.from + block.to) / 2;
-	const [fx, fy] = [Math.cos(facing), Math.sin(facing)];
+	const [fx, fy] = [Exact.cos(facing), Exact.sin(facing)];
 	return {
 		at: [at[0] + fx * middle, at[1] + fy * middle],
 		run: [-fy, fx],
@@ -15011,7 +15012,7 @@ var WallMaker = class {
 		const reach = this.reachOfSite();
 		const stands = this.cells.map((cell) => {
 			const [x, y] = centreOf(lattice, cell);
-			return Math.hypot(x, y) + OCTAGON_REACH <= Math.min(radius, reach(Math.atan2(y, x)));
+			return Math.hypot(x, y) + OCTAGON_REACH <= Math.min(radius, reach(Exact.atan2(y, x)));
 		});
 		let inside = Uint8Array.from(this.cells, (cell) => this.images.every((image) => image[cell] >= 0 && stands[image[cell]]) ? 1 : 0);
 		for (const cell of this.cells) {
@@ -15080,14 +15081,14 @@ var WallMaker = class {
 			height: (.6 + .8 * rng()) / Math.sqrt(times)
 		}));
 		const anglesOf = (angle) => {
-			const [x, y] = [Math.cos(angle), Math.sin(angle)];
+			const [x, y] = [Exact.cos(angle), Exact.sin(angle)];
 			const [a, b] = [x + y, y - x];
 			return motions.map(({ aa, ab, ba, bb }) => {
 				const [c, d] = [aa * a + ab * b, ba * a + bb * b];
-				return Math.atan2(c + d, c - d);
+				return Exact.atan2(c + d, c - d);
 			});
 		};
-		const height = (angle) => anglesOf(angle).reduce((total, one) => total + waves.reduce((sum, wave) => sum + wave.height * Math.cos(wave.times * one + wave.turn), 0), 0);
+		const height = (angle) => anglesOf(angle).reduce((total, one) => total + waves.reduce((sum, wave) => sum + wave.height * Exact.cos(wave.times * one + wave.turn), 0), 0);
 		const all = Array.from({ length: 72 }, (_, i) => height(i / 72 * 2 * Math.PI));
 		const [low, high] = [Math.min(...all), Math.max(...all)];
 		return (angle) => radius * (NARROWEST + .31999999999999995 * Math.min(1, 1.7 * (height(angle) - low) / (high - low)));
@@ -15103,7 +15104,7 @@ var WallMaker = class {
 				[1, -1],
 				[-1, 1],
 				[-1, -1]
-			].sort(() => this.rng() - .5).slice(0, 1 + this.below(2));
+			].map((corner) => [this.rng(), corner]).sort(([p], [q]) => p - q).map(([, corner]) => corner).slice(0, 1 + this.below(2));
 			for (const [sideA, sideB] of corners) {
 				const quarter = this.cells.filter((cell) => inside[cell] && a(cell) * sideA > half + 2 && b(cell) * sideB > half + 2);
 				if (quarter.length === 0) continue;
@@ -16071,7 +16072,7 @@ function shaftsIn({ from, to }, angles, top) {
 /** How far from a pillar's middle its shafts stand: a little out from the core, so that each casts its own shadow. */
 var shaftReach = ({ core, shaft }) => core + .4 * shaft;
 /** Where a shaft stands, in plan. */
-var shaftAt = ([x, y], size, angle) => [x + shaftReach(size) * Math.cos(angle), y + shaftReach(size) * Math.sin(angle)];
+var shaftAt = ([x, y], size, angle) => [x + shaftReach(size) * Exact.cos(angle), y + shaftReach(size) * Exact.sin(angle)];
 /** The angles a part of a shaft runs between, round its own middle. */
 function arcOf({ angle, part }) {
 	if (part === "after") return [angle, angle + SEEN$1];
@@ -16082,8 +16083,8 @@ function arcOf({ angle, part }) {
 function turned(maker, material, [x, y], [from, to], segments, base, profile) {
 	const angles = Array.from({ length: segments + 1 }, (_, i) => from + (to - from) * i / segments);
 	const place = (angle, [r, z]) => [
-		x + r * Math.cos(angle),
-		y + r * Math.sin(angle),
+		x + r * Exact.cos(angle),
+		y + r * Exact.sin(angle),
 		base + z
 	];
 	for (let i = 1; i < angles.length; i++) for (let j = 1; j < profile.length; j++) {
@@ -16182,7 +16183,7 @@ function compoundPier(maker, { at, from, to }, size, storey, shafts, style = "ro
 /** The narrow flat band down the face of a filleted shaft, from its base to its necking. */
 function fillet(maker, [x, y], { angle, part }, r, { base, hasFoot, head, height = FLOOR$3 }) {
 	const [low, high] = [hasFoot ? .27 : 0, head === void 0 ? height : head - CAPITAL];
-	const [c, s] = [Math.cos(angle), Math.sin(angle)];
+	const [c, s] = [Exact.cos(angle), Exact.sin(angle)];
 	const [width, proud] = [r * .45, .012];
 	const at = (side, out, z) => [
 		x + c * out - s * side,
@@ -16532,7 +16533,7 @@ function longWay(storeys, room) {
 		2,
 		3
 	]).map((k) => {
-		const way = [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)];
+		const way = [Exact.cos(k * Math.PI / 4), Exact.sin(k * Math.PI / 4)];
 		const along = centres.map(([x, y]) => x * way[0] + y * way[1]);
 		return {
 			way,
@@ -17167,10 +17168,10 @@ function buildNavGraph(storeys) {
 		const [x, y] = centre(bottom.cell);
 		for (const foot of feet) {
 			const [dx, dy] = [(foot.edge[0][0] + foot.edge[1][0]) / 2, (foot.edge[0][1] + foot.edge[1][1]) / 2];
-			const start = Math.atan2(dy - y, dx - x);
+			const start = Exact.atan2(dy - y, dx - x);
 			const ring = Array.from({ length: 9 }, (_, k) => {
 				const angle = start + k * Math.PI / 4;
-				return b.add([x + SPIRAL_RADIUS * Math.cos(angle), y + SPIRAL_RADIUS * Math.sin(angle)], NaN, bottom.floor, "stair", room);
+				return b.add([x + SPIRAL_RADIUS * Exact.cos(angle), y + SPIRAL_RADIUS * Exact.sin(angle)], NaN, bottom.floor, "stair", room);
 			});
 			[foot.way, ...ring].forEach((id, k, all) => {
 				if (k > 0) b.join(all[k - 1], id);
@@ -17552,7 +17553,7 @@ function addPost({ posts }, room, at, facing) {
 function guardBay(rails, room, from, to) {
 	const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
 	const n = leftOf$1(direction([from[0], from[1]], [to[0], to[1]]));
-	for (const at of [from, to]) addPost(rails, room, at, Math.atan2(n[1], n[0]));
+	for (const at of [from, to]) addPost(rails, room, at, Exact.atan2(n[1], n[0]));
 	const at = (share) => [
 		0,
 		1,
@@ -17589,7 +17590,7 @@ function buildWalkway(maker, rails, room, storeys, walkway) {
 	const lengths = frames.map(({ length }) => length);
 	const slant = (i, j) => {
 		const [[ax, ay], [bx, by]] = [i, j].map((k) => direction(...sides[(k + count) % count].edge));
-		return Math.tan(Math.atan2(ax * by - ay * bx, ax * bx + ay * by) / 2);
+		return Exact.tan(Exact.atan2(ax * by - ay * bx, ax * bx + ay * by) / 2);
 	};
 	/** How much shorter a side is at its start and its end, for each unit out from the wall, where it meets the next. */
 	const mitres = sides.map((_, i) => [i > 0 || isRing ? slant(i - 1, i) : 0, i < count - 1 || isRing ? slant(i, i + 1) : 0]);
@@ -17752,7 +17753,7 @@ function buildWalkway(maker, rails, room, storeys, walkway) {
 	});
 	const stand = (i, along, out, z) => {
 		const n = leftOf$1(direction(...sides[i].edge));
-		addPost(rails, room, frames[i].at(along, out, z), Math.atan2(n[1], n[0]));
+		addPost(rails, room, frames[i].at(along, out, z), Exact.atan2(n[1], n[0]));
 	};
 	spots.forEach((stops, i) => {
 		stops.slice(1).forEach(({ along: b }, k) => {
@@ -17846,7 +17847,7 @@ function buildBalustrades({ bays, posts }, makerFor) {
 	}
 	for (const { room, at: [x, y, z], facing } of posts) {
 		const maker = makerFor(room, [x, y]);
-		const [c, s] = [Math.cos(facing), Math.sin(facing)];
+		const [c, s] = [Exact.cos(facing), Exact.sin(facing)];
 		const ring = (half, up) => [
 			[-1, -1],
 			[1, -1],
@@ -17910,7 +17911,7 @@ function balustersOf({ bays }) {
 					y,
 					z + PLINTH.to
 				],
-				facing: Math.atan2(n[1], n[0]),
+				facing: Exact.atan2(n[1], n[0]),
 				block: null
 			};
 		});
@@ -18452,10 +18453,10 @@ function flyerStone(maker, at, far, { springing, head }) {
 	const topAt = (share) => springing + (head - springing) * (.7 + .3 * share);
 	const line = Array.from({ length: 9 }, (_, i) => {
 		const turn = i / STEPS$2 * (Math.PI / 2);
-		const share = 1 - Math.cos(turn);
+		const share = 1 - Exact.cos(turn);
 		return {
 			out: far + (near - far) * share,
-			under: springing + rise * Math.sin(turn),
+			under: springing + rise * Exact.sin(turn),
 			top: topAt(share)
 		};
 	});
@@ -18757,8 +18758,8 @@ function finial(maker, [x, y, z], size) {
 		2,
 		3
 	].map((i) => [
-		x + size * Math.cos(i * Math.PI / 2),
-		y + size * Math.sin(i * Math.PI / 2),
+		x + size * Exact.cos(i * Math.PI / 2),
+		y + size * Exact.sin(i * Math.PI / 2),
 		z + size
 	]);
 	ring.forEach((p, i) => {
@@ -18791,8 +18792,8 @@ function pinnacle(maker, [x, y], base, size) {
 		2,
 		3
 	].map((i) => [
-		x + r * Math.cos((i + .5) * (Math.PI / 2)),
-		y + r * Math.sin((i + .5) * (Math.PI / 2)),
+		x + r * Exact.cos((i + .5) * (Math.PI / 2)),
+		y + r * Exact.sin((i + .5) * (Math.PI / 2)),
 		base + z
 	]);
 	const rings = [
@@ -18863,7 +18864,7 @@ var Mason = class Mason {
 	/** Another frame, with its middle at a place in this one, that looks out along an angle from `along`. */
 	looking(u, v, angle) {
 		const { along, out } = this.frame;
-		const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+		const [cos, sin] = [Exact.cos(angle), Exact.sin(angle)];
 		const facing = [along[0] * cos + out[0] * sin, along[1] * cos + out[1] * sin];
 		return new Mason(this.maker, {
 			at: outOfFrame(this.frame, u, v),
@@ -19129,7 +19130,7 @@ var Mason = class Mason {
 	/** A slender column or a round tower, from a profile of radius and height. */
 	turned(material, u, v, profile, count, [from, to] = [0, 2 * Math.PI], unrolledAt) {
 		const [ax, ay] = this.frame.along;
-		const start = Math.atan2(ay, ax);
+		const start = Exact.atan2(ay, ax);
 		const [x, y] = this.at(u, v, 0);
 		this.maker.round(material, [x, y], profile, from + start, to + start, count, { unrolledAt });
 	}
@@ -19285,8 +19286,8 @@ function tower(mason, u, v, { radius, foot, top, hasRoof, string, slits }, below
 		], 3, [from, to], radius);
 		for (const [angle, isStart] of [[from, true], [to, false]]) {
 			const at = (r, z) => [
-				u + r * Math.cos(angle),
-				v + r * Math.sin(angle),
+				u + r * Exact.cos(angle),
+				v + r * Exact.sin(angle),
 				z
 			];
 			const corners = [
@@ -19310,7 +19311,7 @@ function tower(mason, u, v, { radius, foot, top, hasRoof, string, slits }, below
 	} else mason.turned("Flagstone floor", u, v, [[inside, top + .02], [0, top + .02]], COUNT);
 	for (const [degrees, z] of slits) {
 		const facing = degrees * Math.PI / 180;
-		arrowSlit(mason.looking(u + radius * Math.cos(facing), v + radius * Math.sin(facing), facing), z);
+		arrowSlit(mason.looking(u + radius * Exact.cos(facing), v + radius * Exact.sin(facing), facing), z);
 	}
 }
 function drum(mason, { drums: { aside, out, radius, foot, top, hasRoofs }, body }, side, below) {
@@ -19438,7 +19439,7 @@ function post(mason, u, v, half, [z0, z1]) {
 	const r = half * .8;
 	const ball = Array.from({ length: 7 }, (_, i) => {
 		const angle = -Math.PI / 2 + .5 + (Math.PI - .5) * i / 6;
-		return [Math.max(0, r * Math.cos(angle)), z1 + .08 + r * .88 + r * Math.sin(angle)];
+		return [Math.max(0, r * Exact.cos(angle)), z1 + .08 + r * .88 + r * Exact.sin(angle)];
 	});
 	mason.turned("Carved stone", u, v, ball, 12);
 }
@@ -19692,9 +19693,9 @@ function porch(mason, whole, back) {
 function rosette(mason, z, radius) {
 	const COUNT = 24;
 	const spot = (angle, r, v) => [
-		r * Math.cos(angle),
+		r * Exact.cos(angle),
 		v,
-		z + r * Math.sin(angle)
+		z + r * Exact.sin(angle)
 	];
 	const rings = [
 		[radius, 0],
@@ -19849,7 +19850,7 @@ function moatBridge(mason, { halfWidth: half, from, lands, to }, arch, isWound) 
 /** A straight wall with a battlement on its outer side, between two places in the frame. Outside is on the right of the way from one to the other. */
 function curtain(mason, [u0, v0], [u1, v1], thick, top, slits) {
 	const length = Math.hypot(u1 - u0, v1 - v0);
-	const wall = mason.looking((u0 + u1) / 2, (v0 + v1) / 2, Math.atan2(-(u1 - u0), v1 - v0));
+	const wall = mason.looking((u0 + u1) / 2, (v0 + v1) / 2, Exact.atan2(-(u1 - u0), v1 - v0));
 	const half = length / 2;
 	wall.block("Ashlar wall", [-half, half], [-thick, 0], [-1.2, top], { bands: [.35, .9] });
 	wall.block("Carved stone", [-half, half], [0, .05], [top - .12, top], {
@@ -19976,7 +19977,7 @@ var greatArches = feature({
 			const halves = /* @__PURE__ */ new Set();
 			/** Where each half pier stands, by its key. */
 			const halfAt = /* @__PURE__ */ new Map();
-			for (const { at, from } of arch.piers) if (Array.from({ length: 8 }, (_, i) => i * Math.PI / 4).some((turn) => isBuilt(storeys.at(from, storeys.cellAt(at[0] + Math.cos(turn) * .1, at[1] + Math.sin(turn) * .1))))) {
+			for (const { at, from } of arch.piers) if (Array.from({ length: 8 }, (_, i) => i * Math.PI / 4).some((turn) => isBuilt(storeys.at(from, storeys.cellAt(at[0] + Exact.cos(turn) * .1, at[1] + Exact.sin(turn) * .1))))) {
 				halfPier(castle, at, arch, springing);
 				halves.add(pointKey(at));
 				halfAt.set(pointKey(at), at);
@@ -20030,7 +20031,7 @@ var greatArches = feature({
 function halfPier(castle, at, { cells, floor }, springing) {
 	const { storeys } = castle;
 	const open = (on) => Array.from({ length: 12 }, (_, i) => (i + .5) / 6 * Math.PI).some((turn) => {
-		const beside = storeys.cellAt(at[0] + Math.cos(turn) * PIER, at[1] + Math.sin(turn) * PIER);
+		const beside = storeys.cellAt(at[0] + Exact.cos(turn) * PIER, at[1] + Exact.sin(turn) * PIER);
 		return beside !== void 0 && cells.includes(beside) && !isBuilt(storeys.at(on, beside));
 	});
 	let low = floor - 1;
@@ -20073,7 +20074,7 @@ function compoundGreatPier(castle, at, foot, top) {
 	const depth = foot === 0 ? footAt(storeys, at) : 0;
 	if (depth > .6) return false;
 	const reach = GREAT_PILLAR.plinth + .02;
-	for (let floor = Math.floor(foot / FLOOR$3 + .01) + 1; (floor - 1) * FLOOR$3 < top; floor++) if (Array.from({ length: 12 }, (_, i) => i / 12 * 2 * Math.PI).some((turn) => isBuilt(storeys.at(floor, storeys.cellAt(at[0] + Math.cos(turn) * reach, at[1] + Math.sin(turn) * reach))))) return false;
+	for (let floor = Math.floor(foot / FLOOR$3 + .01) + 1; (floor - 1) * FLOOR$3 < top; floor++) if (Array.from({ length: 12 }, (_, i) => i / 12 * 2 * Math.PI).some((turn) => isBuilt(storeys.at(floor, storeys.cellAt(at[0] + Exact.cos(turn) * reach, at[1] + Exact.sin(turn) * reach))))) return false;
 	if (foot === 0) castle.standOnGround(at);
 	const whole = {
 		at,
@@ -20114,7 +20115,7 @@ function greatPier(castle, at, foot, top, radius, hasBase = true) {
 		const part = between(profile, floor > 1 ? (floor - 1) * FLOOR$3 : depth > .6 ? 0 : -FOOTING$1, floor * FLOOR$3);
 		for (let i = 0; i < WEDGES; i++) {
 			const [from, to] = [i / WEDGES * 2 * Math.PI, (i + 1) / WEDGES * 2 * Math.PI];
-			const beside = storeys.cellAt(at[0] + Math.cos((from + to) / 2) * radius, at[1] + Math.sin((from + to) / 2) * radius);
+			const beside = storeys.cellAt(at[0] + Exact.cos((from + to) / 2) * radius, at[1] + Exact.sin((from + to) / 2) * radius);
 			if (!isBuilt(storeys.at(floor, beside))) pier(castle.outsideAt(at), "Carved stone", {
 				at,
 				from,
@@ -20173,7 +20174,7 @@ var ExtentMaker = class {
 			(y0 + y1) / 2,
 			Math.hypot(x1 - x0, y1 - y0) / 2
 		];
-		const size = FAR_SQUARE * 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(Math.hypot(x, y) / 60, own / FAR_SQUARE))));
+		const size = FAR_SQUARE * 2 ** Math.max(0, Math.ceil(Exact.log2(Math.max(Math.hypot(x, y) / 60, own / FAR_SQUARE))));
 		const [i, j] = [Math.floor(x / size), Math.floor(y / size)];
 		const [cx, cy] = [(i + .5) * size, (j + .5) * size];
 		const radius = Math.hypot(x - cx, y - cy) + own;
@@ -20453,7 +20454,7 @@ var MeshMaker = class {
 				up
 			]].map(([r, z, high]) => Array.from({ length: count + 1 }, (_, i) => {
 				const angle = from + (to - from) * i / count;
-				const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+				const [cos, sin] = [Exact.cos(angle), Exact.sin(angle)];
 				const at = sheet.corner([
 					cx + r * cos,
 					cy + r * sin,
@@ -20656,7 +20657,7 @@ function railWells(wells) {
 				y,
 				KERB.high
 			],
-			facing: Math.atan2(y - oy, x - ox),
+			facing: Exact.atan2(y - oy, x - ox),
 			block: {
 				width,
 				from: -RAILINGS.bar,
@@ -20781,7 +20782,7 @@ var SPEED = .7;
 function chainTo(wall, side, hand) {
 	const inside = {
 		room: wall.room.id,
-		yaw: Math.atan2(wall.inwards[0], -wall.inwards[1])
+		yaw: Exact.atan2(wall.inwards[0], -wall.inwards[1])
 	};
 	const { along, high, deep, radius } = CHAIN;
 	const [wheel, over, across] = [
@@ -20975,7 +20976,7 @@ function cornersOf({ storeys, undersideAt }, facets, floor) {
 		if (undersideAt(floor, id) !== facets) continue;
 		for (const { from, to, beyond } of sides) {
 			if (undersideAt(floor, beyond) === facets || isBuilt(storeys.at(floor, beyond))) continue;
-			const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
+			const angle = Exact.atan2(to[1] - from[1], to[0] - from[0]);
 			starts.set(pointKey(from), angle);
 			ends.set(pointKey(to), angle);
 		}
@@ -20983,9 +20984,9 @@ function cornersOf({ storeys, undersideAt }, facets, floor) {
 	const found = (corner, from, to, end) => {
 		const other = (end > 0 ? starts : ends).get(corner);
 		if (other === void 0) return 0;
-		const own = Math.atan2(to[1] - from[1], to[0] - from[0]);
-		const turn = Math.atan2(Math.sin((other - own) * end), Math.cos((other - own) * end));
-		return Math.abs(turn) < 2.5 ? Math.tan(turn / 2) : 0;
+		const own = Exact.atan2(to[1] - from[1], to[0] - from[0]);
+		const turn = Exact.atan2(Exact.sin((other - own) * end), Exact.cos((other - own) * end));
+		return Math.abs(turn) < 2.5 ? Exact.tan(turn / 2) : 0;
 	};
 	knownCorners.set(facets, found);
 	return found;
@@ -21543,7 +21544,7 @@ var MOST_PANELS = 6;
 /** The glass for a window: the shape by its width, and the panels that come nearest to its own proportions. */
 function glassFor(width, height, design, version) {
 	const shape = width > .7 ? "great" : "light";
-	const off = (panels) => Math.abs(Math.log(TALL[shape](panels) / (height / width)));
+	const off = (panels) => Math.abs(Exact.log(TALL[shape](panels) / (height / width)));
 	let best = 1;
 	for (let panels = 2; panels <= MOST_PANELS; panels++) if (off(panels) < off(best)) best = panels;
 	return {
@@ -21570,7 +21571,7 @@ function litProps({ models, pieces }) {
 	const corners = pieces.map(({ at: [x, y, z], facing, model, room }) => {
 		const { kind, length, door } = models[model];
 		const isUpright = AGAINST_WALLS.has(kind) || room === "" || door !== void 0;
-		const [nx, ny] = [Math.cos(facing), Math.sin(facing)];
+		const [nx, ny] = [Exact.cos(facing), Exact.sin(facing)];
 		return {
 			material: "Rough timber",
 			index: /* @__PURE__ */ new Uint32Array(0),
@@ -21773,7 +21774,7 @@ var LOW = {
 	share: .86,
 	until: 9
 };
-var near = (away, { lost, over }) => 1 - lost * Math.exp(-Math.max(0, away) / over);
+var near = (away, { lost, over }) => 1 - lost * Exact.exp(-Math.max(0, away) / over);
 /** Which blocks are stone or a room, to look up quickly. */
 var Blocks = class {
 	across;
@@ -21792,8 +21793,8 @@ var Blocks = class {
 			halfWidth: 0
 		};
 		[this.across0, this.across1, this.halfWidth] = [
-			-Math.sin(angle),
-			Math.cos(angle),
+			-Exact.sin(angle),
+			Exact.cos(angle),
 			halfWidth
 		];
 		this.half = storeys.plan.footprint.radius + 3;
@@ -21849,15 +21850,15 @@ var Blocks = class {
 var WAYS = HEIGHTS.flatMap((up, j) => Array.from({ length: ROUND }, (_, i) => {
 	const turn = (i + j / HEIGHTS.length) / ROUND * 2 * Math.PI;
 	const [x, y, z] = [
-		Math.cos(turn) * Math.cos(up),
-		Math.sin(turn) * Math.cos(up),
-		Math.sin(up)
+		Exact.cos(turn) * Exact.cos(up),
+		Exact.sin(turn) * Exact.cos(up),
+		Exact.sin(up)
 	];
 	return {
 		x,
 		y,
 		z,
-		weight: Math.cos(up),
+		weight: Exact.cos(up),
 		xs: Float64Array.from(STEPS, (far) => x * far),
 		ys: Float64Array.from(STEPS, (far) => y * far),
 		zs: Float64Array.from(STEPS, (far) => z * far)
@@ -21880,8 +21881,8 @@ function skySeen(blocks, px, py, pz, nx, ny, nz) {
 /** The ways a face can look, as far as the sky it sees goes: eight round, up and down. */
 var FACINGS = [
 	...Array.from({ length: 8 }, (_, i) => [
-		Math.cos(i * Math.PI / 4),
-		Math.sin(i * Math.PI / 4),
+		Exact.cos(i * Math.PI / 4),
+		Exact.sin(i * Math.PI / 4),
 		0
 	]),
 	[
@@ -21911,7 +21912,7 @@ function shadeOutside(outside, storeys) {
 			const px = x + nx * .36;
 			const py = y + ny * .36;
 			const pz = z > -.7 ? Math.max(.05, z + nz * .1) : z + nz * .1;
-			const facing = nz > .6 ? 8 : nz < -.6 ? 9 : (Math.round(Math.atan2(ny, nx) / (Math.PI / 4)) + 8) % 8;
+			const facing = nz > .6 ? 8 : nz < -.6 ? 9 : (Math.round(Exact.atan2(ny, nx) / (Math.PI / 4)) + 8) % 8;
 			const column = Math.round(px * 2) + 128;
 			const row = Math.round(py * 2) + 128;
 			const storey = Math.round(pz * 1.5);
@@ -21960,7 +21961,7 @@ function brokenWall(maker, frame, start, finish, roll, thickness = PARAPET_THICK
 	const count = Math.max(2, Math.round(frame.length / STONE));
 	for (let k = 0; k < count; k++) {
 		const share = (k + .5) / count;
-		const rough = ((roll(k) - .5) * .5 - .1) * Math.sin(share * Math.PI);
+		const rough = ((roll(k) - .5) * .5 - .1) * Exact.sin(share * Math.PI);
 		const height = Math.max(1, Math.round((start + (finish - start) * share + rough) / COURSE)) * COURSE;
 		bar(maker, "Ashlar wall", frame, [k / count * frame.length, (k + 1) / count * frame.length], [0, thickness], [0, height], {
 			back: true,
@@ -21976,10 +21977,10 @@ function fallenStone(maker, [x, y], base, size, turn, tip) {
 		size * .55
 	];
 	const [cos, sin, up, over] = [
-		Math.cos(turn),
-		Math.sin(turn),
-		Math.cos(tip),
-		Math.sin(tip)
+		Exact.cos(turn),
+		Exact.sin(turn),
+		Exact.cos(tip),
+		Exact.sin(tip)
 	];
 	const corner = (a, b, c) => {
 		const [across, z] = [(b * wide * up - c * high * over) / 2, (b * wide * over + c * high * up) / 2];
@@ -22139,7 +22140,7 @@ function growTuft(maker, plant, [x, y, z], size, roll) {
 	const tiles = PLANT_TILES[plant];
 	const tile = tiles[Math.floor(roll * 97) % tiles.length];
 	for (const turn of [roll * Math.PI, roll * Math.PI + Math.PI / 2]) {
-		const [dx, dy] = [Math.cos(turn) * size / 2, Math.sin(turn) * size / 2];
+		const [dx, dy] = [Exact.cos(turn) * size / 2, Exact.sin(turn) * size / 2];
 		sheet(maker, [x - dx, y - dy], [x + dx, y + dy], z, size, tile);
 	}
 }
@@ -22188,7 +22189,7 @@ function wallsAt(storeys, floor) {
 	const add = (p, q) => {
 		const key = pointKey(p);
 		if (!walls.has(key)) walls.set(key, /* @__PURE__ */ new Set());
-		walls.get(key).add((Math.round(Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) + 360) % 360);
+		walls.get(key).add((Math.round(Exact.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) + 360) % 360);
 	};
 	for (const { id, sides } of storeys.cells.values()) for (const side of sides) {
 		if (storeys.standing(floor, id, side).kind !== "wall") continue;
@@ -22883,9 +22884,9 @@ var Dresser = class {
 				});
 			}
 			const { centre } = cell;
-			const angleOf = ([x, y]) => Math.atan2(y - centre[1], x - centre[0]);
+			const angleOf = ([x, y]) => Exact.atan2(y - centre[1], x - centre[0]);
 			const steps = spiralSteps(cell.cell.outline, centre, landingOf(plan, from, cell)).steps.map(({ outline: [, middle] }) => angleOf(middle));
-			const sense = Math.sign(Math.sin(steps[1] - steps[0])) || 1;
+			const sense = Math.sign(Exact.sin(steps[1] - steps[0])) || 1;
 			/** How far round the turn an angle is from its first step, the way it climbs. */
 			const roundOf = (angle) => ((angle - steps[0]) * sense % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
 			const at = new Map(walls.map((wall) => [wall, roundOf(angleOf(middleOf(cell.sides[wall.side])))]));
@@ -23059,7 +23060,7 @@ var Dresser = class {
 			const mitre = (k, isWalled) => {
 				if (!isWalled) return 0;
 				const { from, to } = cornerOf(sides[(k + n - 1) % n].from, sides[k % n].from, sides[k % n].to);
-				return 1 / Math.tan((to - from) / 2);
+				return 1 / Exact.tan((to - from) / 2);
 			};
 			const mitres = [mitre(i, stands[(i + n - 1) % n].kind === "wall"), mitre(i + 1, stands[(i + 1) % n].kind === "wall")];
 			if (!indoors && stand.opening === "gate" && hole) this.takeWall(frame, hole.width + .4, 0, hole.top + .1);
@@ -23215,7 +23216,7 @@ var Dresser = class {
 		const roll = (what) => this.chance(`${what} ${id}`);
 		for (let k = 0; k < 7; k++) {
 			const [turn, out] = [roll(`rubble ${k}`) * 2 * Math.PI, .2 + .6 * roll(`rubble out ${k}`)];
-			const at = [x + Math.cos(turn) * out, y + Math.sin(turn) * out];
+			const at = [x + Exact.cos(turn) * out, y + Exact.sin(turn) * out];
 			if (k < 4) fallenStone(maker, at, base + .01, .2 + .16 * roll(`rubble size ${k}`), turn * 3, (roll(`rubble tip ${k}`) - .5) * .9);
 			else growTuft(maker, k === 4 ? "shrub" : "grass", [...at, base], k === 4 ? .8 : .4, roll(`rubble plant ${k}`));
 		}
@@ -23355,7 +23356,7 @@ var Dresser = class {
 		const top = head?.abacus ?? springing;
 		const shafts = [];
 		const { foot } = vaultCorners(cell.outline, centre, floorsHigh).find((one) => pointKey(one.at) === pointKey(at)) ?? { foot: 1e400 };
-		let rib = Math.atan2(centre[1] - at[1], centre[0] - at[0]);
+		let rib = Exact.atan2(centre[1] - at[1], centre[0] - at[0]);
 		while (rib < from) rib += 2 * Math.PI;
 		if (Math.abs(foot - springing) < 1e-6 && rib > from + .05 && rib < to - .05) shafts.push({
 			angle: rib,

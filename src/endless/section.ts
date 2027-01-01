@@ -2,6 +2,7 @@
 // starts at z = 0 and goes on to z = -`long`, which is forwards, with x = 0 along its middle.
 //
 // Its first and last few metres are open pavement from side to side, so that any section can follow any other.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import type { MaterialName } from '../materials/library';
 import { deriveSeed } from '../materials/noise';
@@ -83,7 +84,7 @@ function body(b: Builder, x0: number, x1: number, top: number, start = 0, long =
     const high = Math.min(reach * 0.9, 14);
     for (let k = 0; k <= 12; k++) {
       const angle = (k / 12) * Math.PI;
-      points.push([middleAt + reach * Math.cos(angle), crown - high + high * Math.sin(angle)]);
+      points.push([middleAt + reach * Exact.cos(angle), crown - high + high * Exact.sin(angle)]);
     }
     if (n < many - 1) points.push([middleAt - half + PIER, DOWN], [middleAt - half - PIER, DOWN]);
   }

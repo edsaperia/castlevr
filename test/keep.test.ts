@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bulging, keepOf, netOf, prism, ramp, stepsIn, type Keep } from '../src/endless/keep';
+import { bulging, deadEndsOf, keepOf, netOf, pocketsOf, prism, ramp, stepsIn, type Keep } from '../src/endless/keep';
 import { layoutOf, setWidth } from '../src/endless/layout';
 import { covers, isSloped, shareUp } from '../src/maze/solid';
 
@@ -28,7 +28,15 @@ describe('a castle from the original generator', () => {
       const large = plan.rooms.filter((room) => room.cells.length >= 4).reduce((sum, room) => sum + room.cells.length, 0);
       expect(large / cells).toBeGreaterThan(0.5);
     }
+    // And few corridors, and little that lies behind a single way in.
+    const inside = all.flatMap(({ plan }) => plan.rooms.filter((room) => !room.openToSky && !['stairTower', 'straightStair', 'stairwell', 'bridge', 'towerRoom'].includes(room.kind)));
+    expect(inside.filter(({ kind }) => kind === 'corridor').length / inside.length).toBeLessThan(0.3);
+    for (const { plan } of all) expect(pocketsOf(deadEndsOf(plan, netOf(plan)).beside).reduce((most, { size }) => Math.max(most, size), 0) / plan.rooms.length).toBeLessThan(0.34);
   }, 180_000);
+  it('knows what lies behind a single way in, whatever ways there are in there', () => {
+    const beside = new Map(Object.entries({ out: ['a'], a: ['out', 'b'], b: ['a', 'c', 'd'], c: ['b', 'd'], d: ['b', 'c'] }).map(([room, others]) => [room, new Set(others)]));
+    expect(pocketsOf(beside).map((one) => [...one].sort().join(''))).toEqual(['abcd', 'bcd']);
+  });
 });
 
 describe('what a castle stands on', () => {

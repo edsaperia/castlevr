@@ -1,4 +1,5 @@
 // The places that an area out of doors can be: gardens, copses, mazes, cloisters, ponds and the rest. In metres.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import { fitBench } from '../gardenFitting';
 import type { Rgb } from '../maze/plan';
@@ -126,11 +127,11 @@ export function rotundaAt(b: Builder, x: number, z: number, radius: number, y = 
   const [foot, high, many] = [y + 0.44, 4.8 + radius * 0.25, Math.max(6, Math.round(radius * 1.7))];
   for (let k = 0; k < many; k++) {
     const angle = ((k + 0.5) / many) * 2 * Math.PI;
-    b.column(x + radius * Math.cos(angle), z + radius * Math.sin(angle), foot, foot + high, 1.15);
+    b.column(x + radius * Exact.cos(angle), z + radius * Exact.sin(angle), foot, foot + high, 1.15);
   }
   const top = foot + high;
   b.shape('Carved stone', turned([[radius - 0.5, 0], [radius + 0.6, 0], [radius + 0.8, 0.5], [radius + 0.5, 0.9], [radius - 0.5, 0.9], [radius - 0.5, 0]], x, top, z, 28));
-  const dome = Array.from({ length: 8 }, (_, k) => { const angle = (k / 7) * (Math.PI / 2); return [radius * 1.02 * Math.cos(angle) + 0.01, 0.9 + radius * 0.85 * Math.sin(angle)] as const; });
+  const dome = Array.from({ length: 8 }, (_, k) => { const angle = (k / 7) * (Math.PI / 2); return [radius * 1.02 * Exact.cos(angle) + 0.01, 0.9 + radius * 0.85 * Exact.sin(angle)] as const; });
   const isGreen = b.chance(0.6);
   b.shape(isGreen ? 'Carved stone' : 'Roof slates', turned(dome, x, top, z, 24), { tint: isGreen ? VERDIGRIS : [1, 1, 1] });
   b.shape('Carved stone', turned([...dome].reverse().map(([r, h]) => [Math.max(0.01, r - 0.25), h - 0.1] as const), x, top, z, 24), { sky: 0.35, shadow: false });

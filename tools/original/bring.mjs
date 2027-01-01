@@ -112,6 +112,12 @@ const { output } = (await build({
     rollupOptions: { external: [/^three/], treeshake: { moduleSideEffects: false } },
   },
 }))[0];
-const text = `// Made by \`tools/original/bring.mjs\` from github.com/edsaperia/castle: change it there, not here.\n${output[0].code}`;
+/** So that the same seed makes the same castle in every browser: see `src/exact.ts`. And how often a browser compares two things as it sorts is up
+ * to it, so nothing may be drawn then: this draws first. */
+const DRAWN = '.sort(() => this.rng() - .5)';
+if (output[0].code.split(DRAWN).length !== 2) throw new Error('The corners that are cut are drawn some other way now.');
+const code = output[0].code.replace(DRAWN, '.map((corner) => [this.rng(), corner]).sort(([p], [q]) => p - q).map(([, corner]) => corner)').replace(/\bMath\.(sin|cos|tan|asin|acos|atan2|atan|log2|log|exp|pow)\b/g, 'Exact.$1').replace('1.35 ** round', 'Exact.pow(1.35, round)');
+if (/\bExact\b/.test(output[0].code) || !code.includes('Exact.pow(1.35')) throw new Error('The sums are written some other way now.');
+const text = `// Made by \`tools/original/bring.mjs\` from github.com/edsaperia/castle: change it there, not here.\nimport * as Exact from '../exact';\n${code}`;
 writeFileSync(resolve(here, '../../src/original/castle.js'), text);
 console.log(`${text.split('\n').length} lines, ${Math.round(text.length / 1024)} kB`);

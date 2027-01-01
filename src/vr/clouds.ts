@@ -40,12 +40,18 @@ const PUFFS = 0.9;
 const POINTED_WITHIN = Math.PI / 15;
 const PAST_EDGE = 2.2;
 
-/** `placeOne` thinks of a place for one, given where the others are, or of none. */
-export function createClouds(rng: Rng, placeOne: (others: readonly Gap[]) => Gap | undefined) {
+/** Seconds from one look at whether there has to be another to the next. */
+const LOOKS = 0.5;
+
+/** `placeOne` thinks of a place for one, given where the others are, or of none. `placeNeeded` does so only if there is none to be
+ * seen that has to be: it is also given those that are there to stay. */
+export function createClouds(rng: Rng, placeOne: (others: readonly Gap[]) => Gap | undefined, placeNeeded: (here: readonly Gap[], others: readonly Gap[]) => Gap | undefined = () => undefined) {
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const clouds: Cloud[] = Array.from({ length: CLOUDS + SPARE }, () => ({ at: { x: 0, y: 0, z: 0 }, size: 1, shape: 0, there: 0, drained: 0, puffed: 0, state: 'gone', left: 0 }));
   let next = 1;
-  const gaps = () => clouds.filter(({ state }) => state !== 'gone').map(({ at, size }) => ({ ...at, size }));
+  let look = LOOKS;
+  const gaps = (those = (cloud: Cloud) => cloud.state !== 'gone') => clouds.filter(those).map(({ at, size }) => ({ ...at, size }));
+  const begin = (cloud: Cloud, { size, x, y, z }: Gap) => Object.assign(cloud, { at: { x, y, z }, size, shape: rng(), there: 0, drained: 0, puffed: 0, state: 'here', left: between(STAYS) });
   function come() {
     const absent = clouds.filter(({ state }) => state === 'gone');
     const free = absent.length > SPARE ? absent[0] : undefined;
@@ -55,7 +61,7 @@ export function createClouds(rng: Rng, placeOne: (others: readonly Gap[]) => Gap
       next = NEXT[0];
       return;
     }
-    Object.assign(free, { at: { x: at.x, y: at.y, z: at.z }, size: at.size, shape: rng(), there: 0, drained: 0, puffed: 0, state: 'here', left: between(STAYS) });
+    begin(free, at);
     next = between(NEXT);
   }
   function passOn(cloud: Cloud, seconds: number) {
@@ -81,6 +87,13 @@ export function createClouds(rng: Rng, placeOne: (others: readonly Gap[]) => Gap
       for (const cloud of clouds) if (cloud.state === 'here' && isLost(cloud)) cloud.state = 'leaving';
       next -= seconds;
       if (next <= 0) come();
+      look -= seconds;
+      if (look <= 0) {
+        look = LOOKS;
+        const free = clouds.find(({ state }) => state === 'gone');
+        const at = free && placeNeeded(gaps(({ state }) => state === 'here'), gaps());
+        if (at) begin(free, at);
+      }
       for (const cloud of clouds) passOn(cloud, seconds);
     },
     /** The cloud nearest to where a hand points, if it points at one more or less, of those that `canSee` lets through. */

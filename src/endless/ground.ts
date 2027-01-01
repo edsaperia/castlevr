@@ -1,5 +1,6 @@
 // What makes the bridge's ground go up and down: banks and broad stairs between terraces, dales with a stream in them, and walkways high
 // over it all on arches. In metres, and forwards is towards -z: of two ends, `z1` is always the nearer one.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import { fieldAt, type Solid } from '../maze/solid';
 import { slab } from '../props/arches';
@@ -127,8 +128,8 @@ export function viaduct(b: Builder, x: number, broad: number, run: Run, groundAt
     const rise = Math.min((a - c) / 2, clear * 0.55);
     for (let n = 0; n <= 8; n++) {
       const angle = Math.PI * (1 - n / 8);
-      const z = (a + c) / 2 - ((a - c) / 2) * Math.cos(angle);
-      outline.push([z, topAt(z) - THICK - rise + rise * Math.sin(angle)]);
+      const z = (a + c) / 2 - ((a - c) / 2) * Exact.cos(angle);
+      outline.push([z, topAt(z) - THICK - rise + rise * Exact.sin(angle)]);
     }
     outline.push([c, groundAt(c) - 0.8]);
     solid(from, a, false);
@@ -221,7 +222,7 @@ export function dale(b: Builder, half: number, run: Run, bottom: number, gaps: R
   const deep = Math.max(1.8, Math.min(5, (reach - 2.5) * 0.36 - Math.abs(y1 - y0) * 0.45));
   const bed0 = Math.min(y1, y0) - deep;
   const [turn, bend] = [b.between(0, 6), b.between(1.5, long * 0.07)];
-  const streamAt = (x: number) => (z1 + z0) / 2 + bend * Math.sin((x / half) * 2.6 + turn);
+  const streamAt = (x: number) => (z1 + z0) / 2 + bend * Exact.sin((x / half) * 2.6 + turn);
   const ways = (half > 21 ? spread(-half * 0.52, half * 0.52, half * 1.04) : [0]).map((x) => x + b.between(-2, 2));
   const BROAD = 4.5;
   const mounds = Array.from({ length: Math.round((half * long) / 190) }, () => ({ x: b.between(-half, half), z: b.between(z0, z1), tall: b.between(1, 2.6), wide: b.between(6, 9) }));
@@ -231,7 +232,7 @@ export function dale(b: Builder, half: number, run: Run, bottom: number, gaps: R
   const rough = (x: number, z: number) => {
     const ends = smooth(0, 9, Math.min(z1 - z, z - z0));
     const beside = Math.min(...ways.map((at) => Math.abs(at - x)));
-    let y = line(z) + ends * smooth(3, 9, beside) * mounds.reduce((sum, one) => sum + one.tall * Math.exp(-((x - one.x) ** 2 + (z - one.z) ** 2) / (one.wide * one.wide * 0.6)), 0);
+    let y = line(z) + ends * smooth(3, 9, beside) * mounds.reduce((sum, one) => sum + one.tall * Exact.exp(-((x - one.x) ** 2 + (z - one.z) ** 2) / (one.wide * one.wide * 0.6)), 0);
     y = bed0 + (y - bed0) * smooth(2.2, reach, Math.abs(z - streamAt(x)));
     // Under a bridge it keeps below it.
     if (beside < 4) y = Math.min(y, straight(z) - 0.3 * ends);
@@ -296,7 +297,7 @@ export function dale(b: Builder, half: number, run: Run, bottom: number, gaps: R
   // Paths go down to the water and up again, over the grass.
   for (const from of spread(-half + 5, half - 5, Math.max(14, half * 0.8))) {
     if (ways.some((x) => Math.abs(x - from) < 5.5)) continue;
-    const pathAt = (z: number) => from + 1.6 * Math.sin(z * 0.16 + from);
+    const pathAt = (z: number) => from + 1.6 * Exact.sin(z * 0.16 + from);
     const strip: number[] = [];
     const pieces = Math.round(long / 1);
     const at = (z: number, part: number) => { const x = pathAt(z) + (part - 0.5) * 2.4; return [x, groundAt(x, z) + 0.07, z]; };

@@ -1,3 +1,4 @@
+import * as Exact from '../exact';
 import { createRng } from '../rng';
 
 /** A separate seed for each named use of a seed, so that changing one material never changes another. */
@@ -53,8 +54,8 @@ export function noiseField(width: number, height: number, seed: number, { cells,
     const slopeY = new Float32Array(across * up);
     for (let i = 0; i < slopeX.length; i++) {
       const angle = rng() * 2 * Math.PI;
-      slopeX[i] = Math.cos(angle) * strength;
-      slopeY[i] = Math.sin(angle) * strength;
+      slopeX[i] = Exact.cos(angle) * strength;
+      slopeY[i] = Exact.sin(angle) * strength;
     }
     // Where each pixel of a row is in the lattice, which is the same for all rows.
     const column = new Int32Array(width);

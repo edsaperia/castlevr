@@ -2,6 +2,7 @@
 // that are steep in some places and soft in others: so it comes out as hills, or valleys, or cliffs, or giants' steps, or ways that go
 // side by side at heights of their own. A stream finds its way down over it to a side, and trails find theirs from end to end, and have
 // slopes cut for them where it is too steep. Only numbers here: `wild.ts` draws it. In metres.
+import * as Exact from '../exact';
 import { hash01 } from '../materials/noise';
 
 /** No steeper than this can be walked. */
@@ -57,7 +58,7 @@ export function terrainOf({ rng, half, z0, z1, climb }: Order): Terrain {
 
   // Which way its grain goes, how broad and how drawn out its hills are, how high its tiers, and how sharp.
   const grain = rng() < 0.4 ? between(-0.35, 0.35) : between(0, Math.PI);
-  const [cos, sin] = [Math.cos(grain), Math.sin(grain)];
+  const [cos, sin] = [Exact.cos(grain), Exact.sin(grain)];
   const [broad, drawn] = [between(13, 26), between(1, 4)];
   const swing = between(6, 15) * Math.min(1, half / 24);
   const tier = between(3, 6.5);

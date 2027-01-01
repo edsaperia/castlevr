@@ -3,6 +3,7 @@
 // out at the back, perhaps a storey higher or lower.
 //
 // In metres, in the section's own space: x = 0 along its middle, and z from 0 at its start to -`long`.
+import * as Exact from '../exact';
 import { deriveSeed } from '../materials/noise';
 import type { Solid } from '../maze/solid';
 import {
@@ -30,7 +31,7 @@ export const UNDER = 4;
 const TRAITS = ['towers', 'arches', 'walkways', 'stairwells', 'courts', 'halls', 'height', 'rooms', 'cloisters', 'ways'] as const;
 type Trait = (typeof TRAITS)[number];
 function sharesOf(rng: Rng): Record<Trait, number> {
-  const drawn = TRAITS.map(() => Math.log(Math.max(1e-6, rng())) ** 2);
+  const drawn = TRAITS.map(() => Exact.log(Math.max(1e-6, rng())) ** 2);
   const all = drawn.reduce((sum, v) => sum + v, 0);
   return Object.fromEntries(TRAITS.map((name, k) => [name, drawn[k] / all])) as Record<Trait, number>;
 }
@@ -75,6 +76,98 @@ export function likenessOf(plan: FloorPlan): number[] {
     share(({ kind }) => kind === 'bridge') * 8, plan.walkways.length / 12, plan.stairwells.length / 3, largest / 50, plan.channel ? 1 : 0,
     plan.recipe.curtainWall === 'concentric' ? 1 : 0, plan.recipe.symmetry === 'none' ? 0 : 0.6, plan.cloisters.length, plan.channel?.kind === 'river' && millWallOf(new Storeys(plan)) ? 1 : 0,
   ];
+}
+
+// ---------------------------------------------------------------- halls
+
+/** How large halls get, in cells, by how grand the castle is, how much of a box round it each has to fill, and from how many on it is one. */
+const HALLS = { modest: 9, grand: [16, 30], fills: 0.62, from: 9, /** One in so many castles is left a warren. */ warrens: 0.12, tall: 0.75, /** How much rather a castle is chosen that has few small rooms, against one that is unlike those before it. */ over: 2 } as const;
+const JOINED = new Set<Room['kind']>(['corridor', 'chamber', 'greatHall', 'gateHall', 'destinationRoom']);
+
+/** How many of a castle's rooms are small, and how many lie behind one way in, from 0 to about 1. */
+function lostIn(plan: FloorPlan): number {
+  const inside = plan.rooms.filter((room) => !room.openToSky && !isShut(room));
+  const pockets = pocketsOf(deadEndsOf(plan, netOf(plan)).beside).filter(({ size }) => size >= 4);
+  return inside.filter(({ cells, kind }) => cells.length < 4 && kind !== 'towerRoom').length / inside.length + new Set(pockets.flatMap((one) => [...one])).size / plan.rooms.length;
+}
+/** Knocks rooms that lie side by side into halls, corridors and closets first, so that one goes through few large rooms and not many
+ * small ones, and lifts the roofs of some. */
+function withHalls(plan: FloorPlan, rng: Rng): FloorPlan {
+  const isWarren = rng() < HALLS.warrens;
+  const storeys = new Storeys(plan);
+  const { cells } = storeys;
+  const gates = new Set(plan.gates.map(({ floor, cell }) => `${floor} ${cell}`));
+  const areaOf = (outline: readonly Point[]) => Math.abs(outline.reduce((sum, [x, y], k) => { const [u, v] = outline[(k + 1) % outline.length]; return sum + x * v - u * y; }, 0)) / 2;
+  /** How much of the tightest box round some cells they fill, whether that lies straight or slantwise. */
+  const fillOf = (ids: readonly string[]) => {
+    const points = ids.flatMap((id) => cells.get(id)!.cell.outline);
+    const area = ids.reduce((sum, id) => sum + areaOf(cells.get(id)!.cell.outline), 0);
+    const spanOf = ([a, b]: Point) => { const along = points.map(([x, y]) => x * a + y * b); return Math.max(...along) - Math.min(...along); };
+    return area / Math.min(spanOf([1, 0]) * spanOf([0, 1]), spanOf([1, 1]) * spanOf([1, -1]) / 2);
+  };
+  const became = new Map<string, string>();
+  const rooms: Room[] = [];
+  for (const { floor } of plan.floors) {
+    let here = plan.rooms.filter((room) => room.floor === floor).map((room) => ({ ...room }));
+    const canJoin = (room: Room) => JOINED.has(room.kind) && !room.openToSky && !room.rises && room.floorsHigh === 1;
+    const [least, most] = HALLS.grand;
+    for (;;) {
+      const at = new Map(here.flatMap((room) => room.cells.map((id) => [id, room] as const)));
+      let [best, good] = [undefined as [Room, Room] | undefined, 0];
+      for (const room of here) {
+        if (!canJoin(room)) continue;
+        const beside = new Map<Room, number>();
+        for (const id of room.cells) for (const { beyond, length } of cells.get(id)!.sides) { const other = beyond ? at.get(beyond) : undefined; if (other && other !== room && canJoin(other)) beside.set(other, (beside.get(other) ?? 0) + length); }
+        for (const [other, shared] of beside) {
+          if (room.id > other.id) continue;
+          const all = room.cells.length + other.cells.length;
+          const small = Math.min(room.cells.length, other.cells.length);
+          // Each place has its own size that halls grow to, so that they are not all alike.
+          const limit = isWarren ? HALLS.modest : least + (most - least) * (((floor * 7 + plan.seed) % 5) / 4);
+          const isBay = small < 3 && !isWarren;
+          if (all > limit + (isBay ? 3 : 0) || shared < (isBay ? 1.2 : 2)) continue;
+          const fill = fillOf([...room.cells, ...other.cells]);
+          if (fill < (isBay ? HALLS.fills * 0.65 : HALLS.fills)) continue;
+          const score = fill + shared / 12 + ([room, other].some(({ kind }) => kind === 'corridor') ? 0.5 : 0) + 1 / small + 0.2 * rng();
+          if (score > good) [best, good] = [[room, other], score];
+        }
+      }
+      if (!best) break;
+      // Its name and kind come from whichever of them is more than a plain room.
+      const rank = ({ kind, cells: own }: Room) => (kind === 'gateHall' ? 300 : kind === 'destinationRoom' ? 200 : kind === 'greatHall' ? 100 : kind === 'chamber' ? 50 : 0) + own.length;
+      const [main, gone] = rank(best[0]) >= rank(best[1]) ? best : [best[1], best[0]];
+      main.cells = [...main.cells, ...gone.cells];
+      if (main.kind === 'corridor' || (main.kind === 'chamber' && main.cells.length >= HALLS.from)) Object.assign(main, { kind: main.cells.length >= HALLS.from ? 'greatHall' : main.cells.length > 3 ? 'chamber' : main.kind, connection: null });
+      became.set(gone.id, main.id);
+      here = here.filter((room) => room !== gone);
+    }
+    rooms.push(...here);
+  }
+  // Up through the storey over it, where there is nothing but air.
+  const floors = new Set(plan.floors.map(({ floor }) => floor));
+  const kept = new Set(plan.walkways.flatMap(({ sides }) => sides.map(({ cell }) => cell)));
+  const arched = new Set(plan.arches.flatMap(({ cells: own }) => own));
+  for (const room of rooms) {
+    if (!canRise(room) || rng() > HALLS.tall) continue;
+    room.floorsHigh = 2;
+  }
+  function canRise({ kind, cells: own, floor, floorsHigh, openToSky }: Room) {
+    return floorsHigh === 1 && !openToSky && JOINED.has(kind) && own.length >= 7 && floors.has(floor + 1) && own.every((id) => !storeys.at(floor + 1, id) && !kept.has(id) && !arched.has(id) && !gates.has(`${floor + 1} ${id}`));
+  }
+  const nameOf = (id: string): string => (became.has(id) ? nameOf(became.get(id)!) : id);
+  /** With the names of rooms that are no more changed for those that they are in now. */
+  const renamed = (value: unknown): unknown => {
+    if (typeof value === 'string') return nameOf(value);
+    if (Array.isArray(value)) return [...new Set(value.map(renamed))].length < value.length && value.every((one) => typeof one === 'string') ? [...new Set(value.map(renamed))] : value.map(renamed);
+    if (value && typeof value === 'object' && !(value instanceof Map) && !(value instanceof Set)) return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, renamed(one)]));
+    return value;
+  };
+  const { rooms: _, openings, floors: levels, recipe, ...rest } = plan;
+  const owner = new Map(rooms.flatMap((room) => room.cells.map((id) => [`${room.floor} ${id}`, room.id] as const)));
+  return {
+    ...(renamed(rest) as typeof rest), recipe, floors: levels, rooms: rooms.map((room) => ({ ...room, connection: room.connection && { from: nameOf(room.connection.from), to: nameOf(room.connection.to) } })),
+    openings: openings.filter(({ floor, between: [a, b] }) => owner.get(`${floor} ${a}`) === undefined || owner.get(`${floor} ${a}`) !== owner.get(`${floor} ${b}`)),
+  };
 }
 
 // ---------------------------------------------------------------- ways in and out
@@ -282,6 +375,116 @@ function withDoors(plan: FloorPlan, starts: readonly string[], ends: ReadonlySet
   return { ...plan, openings: [...plan.openings, ...added] };
 }
 
+/** The parts of a castle that hang on the rest of it by one way alone, whatever ways they have among themselves: the rooms of each, the largest first. */
+export function pocketsOf(beside: ReadonlyMap<string, ReadonlySet<string>>): Set<string>[] {
+  const [order, place, low] = [[] as string[], new Map<string, number>(), new Map<string, number>()];
+  const pockets: Set<string>[] = [];
+  const go = (room: string, from?: string) => {
+    place.set(room, order.push(room) - 1);
+    low.set(room, place.get(room)!);
+    for (const other of beside.get(room)!) {
+      if (other === from) continue;
+      if (!place.has(other)) {
+        go(other, room);
+        if (low.get(other)! > place.get(room)!) pockets.push(new Set(order.slice(place.get(other)!)));
+        low.set(room, Math.min(low.get(room)!, low.get(other)!));
+      } else low.set(room, Math.min(low.get(room)!, place.get(other)!));
+    }
+  };
+  go('out');
+  return pockets.sort((p, q) => q.size - p.size);
+}
+
+/** How many terraces a castle gets, how large a part it has to be that one is for, and how many cells one goes along. */
+const TERRACES = { most: 7, least: 3, long: 12, atLeast: 4 };
+/** Ways over the roofs: a door out into the open, a walk between battlements, and a door back in, for parts that have but one way in. */
+function withTerraces(plan: FloorPlan, rng: Rng): FloorPlan {
+  const storeys = new Storeys(plan);
+  const { cells } = storeys;
+  const towers = new Set(plan.towers.flatMap((one) => one.cells));
+  const kept = new Set(plan.walkways.flatMap(({ sides }) => sides.map(({ cell }) => cell)));
+  const taken = new Set<string>();
+  /** A roof that lies open, right over a room. */
+  const isRoof = (floor: number, id: string) => {
+    if (taken.has(`${floor} ${id}`) || towers.has(id) || kept.has(id) || storeys.at(floor, id) || storeys.at(floor + 1, id)) return false;
+    const under = storeys.at(floor - 1, id);
+    return !!under && under !== 'solid' && !under.openToSky && !under.rises && !NO_DOORS.has(under.kind);
+  };
+  const { beside, roomAt } = deadEndsOf(plan, netOf(plan));
+  const byId = new Map(plan.rooms.map((room) => [room.id, room]));
+  const [rooms, openings]: [Room[], Opening[]] = [[], []];
+  const doorInto = (floor: number, side: Side): string | undefined => {
+    const id = side.beyond && roomAt.get(`${floor} ${side.beyond}`);
+    const room = id ? byId.get(id) : undefined;
+    return room && side.length > 1.5 && room.floor === floor && !isShut(room) && !(room.openToSky && room.kind !== 'wallWalk') && room.kind !== 'cloister' ? id : undefined;
+  };
+  const roofs = plan.floors.flatMap(({ floor }) => [...cells.keys()].filter((id) => floor > 1 && isRoof(floor, id)).map((id) => ({ floor, id })));
+  const highest = Math.max(...plan.floors.map(({ floor }) => floor)) + 1;
+  roofs.push(...[...cells.keys()].filter((id) => !plan.floors.some(({ floor }) => floor === highest) && isRoof(highest, id)).map((id) => ({ floor: highest, id })));
+  const tried = new Set<string>();
+  while (rooms.length < TERRACES.most) {
+    const pocket = pocketsOf(beside).find((one) => one.size >= TERRACES.least && !tried.has([...one].sort().join()));
+    if (!pocket) break;
+    tried.add([...pocket].sort().join());
+    // The shortest way over the roofs from a room in there to one that is not.
+    let way: { ids: string[]; floor: number; first: Side; last: Side } | undefined;
+    for (const { floor, id } of roofs) {
+      if (taken.has(`${floor} ${id}`)) continue;
+      const first = cells.get(id)!.sides.find((side) => { const room = doorInto(floor, side); return room !== undefined && pocket.has(room); });
+      if (!first) continue;
+      const from = new Map([[id, '']]);
+      const queue = [id];
+      for (let k = 0; k < queue.length; k++) {
+        const ids = [queue[k]];
+        while (from.get(ids[0])) ids.unshift(from.get(ids[0])!);
+        if (ids.length > Math.min(TERRACES.long, (way?.ids.length ?? Infinity) - 1)) break;
+        const last = cells.get(queue[k])!.sides.find((side) => { const room = doorInto(floor, side); return room !== undefined && !pocket.has(room); });
+        if (last) { way = { ids, floor, first, last }; break; }
+        for (const { beyond, length } of cells.get(queue[k])!.sides) if (beyond && length > 1.2 && !from.has(beyond) && isRoof(floor, beyond)) { from.set(beyond, queue[k]); queue.push(beyond); }
+      }
+    }
+    if (!way) continue;
+    put(way.floor, way.ids, [[way.ids[0], way.first], [way.ids[way.ids.length - 1], way.last]]);
+  }
+  // Where no roof leads out of one, a door through a wall may.
+  const walls = plan.rooms.flatMap((room) => (isShut(room) || room.openToSky || room.kind === 'cloister' ? [] : room.cells.flatMap((id) => cells.get(id)!.sides.flatMap((side) => {
+    const other = side.beyond && id < side.beyond ? doorInto(room.floor, side) : undefined;
+    return other && other !== room.id && !storeys.opening(room.floor, id, side.beyond!) ? [{ room: room.id, other, id, side, floor: room.floor }] : [];
+  }))));
+  for (;;) {
+    const pockets = pocketsOf(beside).filter(({ size }) => size >= TERRACES.least);
+    const wall = pockets.flatMap((pocket) => walls.find(({ room, other }) => pocket.has(room) !== pocket.has(other) && !beside.get(room)!.has(other)) ?? [])[0];
+    if (!wall) break;
+    openings.push({ floor: wall.floor, kind: 'doorway', between: [wall.id, wall.side.beyond!], edge: [wall.side.from, wall.side.to] });
+    beside.get(wall.room)!.add(wall.other);
+    beside.get(wall.other)!.add(wall.room);
+  }
+  // And some only to step out on, and see where one is.
+  for (const { floor, id } of roofs.map((roof) => ({ roof, order: rng() })).sort((p, q) => p.order - q.order).map(({ roof }) => roof)) {
+    if (rooms.length >= TERRACES.atLeast) break;
+    if (taken.has(`${floor} ${id}`)) continue;
+    const ids = [id];
+    for (let k = 0; k < ids.length && ids.length < 4; k++) for (const { beyond, length } of cells.get(ids[k])!.sides) if (ids.length < 4 && beyond && length > 1.2 && !ids.includes(beyond) && isRoof(floor, beyond)) ids.push(beyond);
+    const doors = new Map<string, [string, Side]>();
+    for (const one of ids) for (const side of cells.get(one)!.sides) { const room = doorInto(floor, side); if (room && !doors.has(room) && byId.get(room)!.kind !== 'wallWalk') doors.set(room, [one, side]); }
+    if (ids.length > 1 && doors.size) put(floor, ids, [...doors.values()].slice(0, 2));
+  }
+  return { ...plan, rooms: [...plan.rooms, ...rooms], openings: [...plan.openings, ...openings] };
+
+  function put(floor: number, ids: string[], doors: readonly (readonly [string, Side])[]) {
+    const id = `terrace ${floor} ${ids[0]}`;
+    for (const one of ids) taken.add(`${floor} ${one}`);
+    rooms.push({ id, kind: 'wallWalk', floor, floorsHigh: 1, openToSky: true, cells: ids, place: null, connection: null });
+    beside.set(id, new Set());
+    for (const [cell, side] of doors) {
+      const room = roomAt.get(`${floor} ${side.beyond}`)!;
+      openings.push({ floor, kind: byId.get(room)!.kind === 'wallWalk' ? 'open' : 'doorway', between: [cell, side.beyond!], edge: [side.from, side.to] });
+      beside.get(id)!.add(room);
+      beside.get(room)!.add(id);
+    }
+  }
+}
+
 export interface Keep { shape: Shape;  plan: FloorPlan; /** Its gates for bridges, a storey over the others, where one comes in and where one leaves. */ wings: readonly [Gate[], Gate[]]; /** The storey that one comes in on, and the one that one leaves on. */ enter: number; leave: number; isTurned: boolean; way: Point; likeness: number[] }
 /** A castle that one can go through, or nothing if this one does not lend itself to it. */
 export function planKeep(seed: number, shape: Shape, step: number, ways = WAYS): Keep | undefined {
@@ -307,9 +510,10 @@ export function planKeep(seed: number, shape: Shape, step: number, ways = WAYS):
   const [enter, leave] = isTurned ? [high, 1] : [1, high];
   const [ins, outs] = isTurned ? [both.gates, first.gates] : [first.gates, both.gates];
   const starts = ins.map(({ floor, cell }) => `${floor} ${cell}`);
+  whole = withHalls(whole, rng);
   const open = withDoors(whole, starts, new Set(outs.map(({ floor, cell }) => `${floor} ${cell}`)), rng, 9 + Math.floor(rng() * 10), ways);
   if (!open) return undefined;
-  plan = open;
+  plan = withTerraces(open, rng);
   const [near, far] = isTurned ? [wings[1], wings[0]] : wings;
   return { plan, shape, wings: [near, far], enter, leave, isTurned, way: isTurned ? front : back, likeness: likenessOf(plan) };
 }
@@ -332,7 +536,8 @@ export function keepOf(seed: number, stretch: number, width: number, orderOf: (s
       const keep = planKeep(deriveSeed(seed, `keep ${k} ${n}`), shape, step, n < (Math.abs(step) > 1 ? 150 : 90) ? WAYS : n < 200 ? 2 : 1);
       if (!keep) continue;
       found++;
-      const unlike = before.length ? Math.min(...before.map((other) => Math.hypot(...other.likeness.map((v, i) => v - keep.likeness[i])))) : Math.hypot(...keep.likeness);
+      // Large rooms in a row rather than many small ones.
+      const unlike = -HALLS.over * lostIn(keep.plan) + (before.length ? Math.min(...before.map((other) => Math.hypot(...other.likeness.map((v, i) => v - keep.likeness[i])))) : Math.hypot(...keep.likeness));
       if (unlike > most) [best, most] = [keep, unlike];
     }
     if (!best) throw new Error(`No castle was found for ${nameOf(k)}.`);
@@ -508,9 +713,9 @@ export function solidsOf(dressed: DressedCastle, lie: Lie, deep: number): { soli
       for (let k = 0; k < steps.length; k += EACH) {
         const [p, q] = [to(outer[k]), to(outer[k + EACH])];
         const wedge = prism([[cx, cz], p, q], y + (RISE * k) / steps.length, y + (RISE * (k + EACH)) / steps.length, { thick: 0.6 });
-        const angle = Math.atan2(p[1] - cz, p[0] - cx);
-        const turn = Math.atan2(q[1] - cz, q[0] - cx) - angle;
-        solids.push({ ...wedge, winds: { x: cx - wedge.x0, z: cz - wedge.z0, from: angle, turn: Math.atan2(Math.sin(turn), Math.cos(turn)) } });
+        const angle = Exact.atan2(p[1] - cz, p[0] - cx);
+        const turn = Exact.atan2(q[1] - cz, q[0] - cx) - angle;
+        solids.push({ ...wedge, winds: { x: cx - wedge.x0, z: cz - wedge.z0, from: angle, turn: Exact.atan2(Exact.sin(turn), Exact.cos(turn)) } });
       }
       const [first, last] = [landing.outline[4], landing.outline[3]];
       solids.push(prism([[cx, cz], to(first), to(last)], y + RISE - 0.35, y + RISE));

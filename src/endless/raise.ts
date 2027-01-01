@@ -1,5 +1,6 @@
 // Puts a castle of the generator's on the bridge: its stone room by room, the ground round it and in its courts, the river or the gorge
 // that goes through it, and what the generator leaves to whoever draws it: glass, flames, banners, balusters and the mill.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import type { MaterialName } from '../materials/library';
 import { deriveSeed, hash01 } from '../materials/noise';
@@ -270,9 +271,9 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
     const [[px, pz], [qx, qz]] = [to(own.from), to(own.to)];
     const [w, h] = [broad * (Math.hypot(qx - px, qz - pz) / own.length), (top - foot) * UNIT];
     const tall = h / w;
-    const shape = (['short', 'wide', 'great', 'mid', 'tall'] as const).reduce((p, q) => (Math.abs(Math.log(TALL[q] / tall)) < Math.abs(Math.log(TALL[p] / tall)) ? q : p));
+    const shape = (['short', 'wide', 'great', 'mid', 'tall'] as const).reduce((p, q) => (Math.abs(Exact.log(TALL[q] / tall)) < Math.abs(Exact.log(TALL[p] / tall)) ? q : p));
     const list = WINDOWS[shape];
-    b.slantPane(x, lowest + foot * UNIT + h / 2, z, Math.atan2(-(qz - pz), qx - px), w * 1.03, h * 1.02, list[Math.floor(hash01(Math.round(x * 7 + z * 13) + 5000, 3) * list.length)]);
+    b.slantPane(x, lowest + foot * UNIT + h / 2, z, Exact.atan2(-(qz - pz), qx - px), w * 1.03, h * 1.02, list[Math.floor(hash01(Math.round(x * 7 + z * 13) + 5000, 3) * list.length)]);
   }
   let [torches, stands] = [0, 0];
   const iron = (shape: THREE.BufferGeometry) => b.shape('Wrought iron', shape, { tint: IRON, isFine: true, shadow: false });
@@ -286,8 +287,8 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
       iron(new THREE.TorusGeometry(R, 0.06, 4, 14).rotateX(Math.PI / 2).translate(x, ring, z));
       iron(new THREE.CylinderGeometry(0.03, 0.03, hook - ring - 0.9, 4, 1, true).translate(x, (hook + ring + 0.9) / 2, z));
       for (let k = 0; k < 4; k++) {
-        const [px, pz] = [Math.cos(facing + (k * Math.PI) / 2) * R, Math.sin(facing + (k * Math.PI) / 2) * R];
-        const rod = new THREE.CylinderGeometry(0.02, 0.02, Math.hypot(R, 0.9), 3, 1, true).rotateZ(Math.atan2(R, 0.9)).rotateY(-facing - (k * Math.PI) / 2);
+        const [px, pz] = [Exact.cos(facing + (k * Math.PI) / 2) * R, Exact.sin(facing + (k * Math.PI) / 2) * R];
+        const rod = new THREE.CylinderGeometry(0.02, 0.02, Math.hypot(R, 0.9), 3, 1, true).rotateZ(Exact.atan2(R, 0.9)).rotateY(-facing - (k * Math.PI) / 2);
         iron(rod.translate(x + px / 2, ring + 0.45, z + pz / 2));
         iron(new THREE.ConeGeometry(0.11, 0.2, 5).rotateX(Math.PI).translate(x + px, ring + 0.1, z + pz));
         b.flames.push({ x: x + px, y: ring + 0.3, z: z + pz, size: 0.22 });
@@ -305,27 +306,27 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
       const by = lowest + light[2] * UNIT;
       const [fx, fz] = [x + (lx - x) * 0.7, z + (lz - z) * 0.7];
       b.shape('Wrought iron', new THREE.ConeGeometry(0.16, 0.5, 6).rotateX(Math.PI).translate(fx, by - 0.35, fz), { tint: IRON, isFine: true, shadow: false });
-      b.shape('Wrought iron', box(0.09, 0.09, Math.hypot(fx - x, fz - z), 0, 0, 0).rotateY(Math.atan2(fx - x, fz - z)).translate((x + fx) / 2, by - 0.4, (z + fz) / 2), { tint: IRON, isFine: true, shadow: false });
+      b.shape('Wrought iron', box(0.09, 0.09, Math.hypot(fx - x, fz - z), 0, 0, 0).rotateY(Exact.atan2(fx - x, fz - z)).translate((x + fx) / 2, by - 0.4, (z + fz) / 2), { tint: IRON, isFine: true, shadow: false });
       b.flames.push({ x: fx, y: by, z: fz, size: 0.34 });
     }
   }
   /** Outwards from a wall as a turn from +z towards +x, for what is on the left of the way along its edge. */
-  const facingOf = (edge: readonly [Point, Point]) => { const [[px, pz], [qx, qz]] = edge.map(to); return Math.atan2(qz - pz, -(qx - px)); };
+  const facingOf = (edge: readonly [Point, Point]) => { const [[px, pz], [qx, qz]] = edge.map(to); return Exact.atan2(qz - pz, -(qx - px)); };
   const hang = (edge: readonly [Point, Point], along: number, y: number, turn: number, broad: number, high: number, sky: number) => {
     const [[px, pz], [qx, qz]] = edge.map(to);
     const off = 0.12 * ACROSS + 0.1;
-    b.banner(px + (qx - px) * along + Math.sin(turn) * off, y, pz + (qz - pz) * along + Math.cos(turn) * off, turn, broad, high, banners, sky);
+    b.banner(px + (qx - px) * along + Exact.sin(turn) * off, y, pz + (qz - pz) * along + Exact.cos(turn) * off, turn, broad, high, banners, sky);
   };
   for (const { cell, floor, edge, inward } of plan.gates) {
     const isWing = keep.wings.some((list) => list.some((one) => one.cell === cell && one.floor === floor));
     if (isWing) continue;
     const [[px, pz], [qx, qz]] = edge.map(to);
     // Outwards: against the way in.
-    const turn = Math.atan2(-(inward[0] * ay - inward[1] * ax), inward[0] * ax + inward[1] * ay);
+    const turn = Exact.atan2(-(inward[0] * ay - inward[1] * ax), inward[0] * ax + inward[1] * ay);
     const [mx, mz] = [(px + qx) / 2, (pz + qz) / 2];
-    const [sx, sz] = [Math.cos(turn), -Math.sin(turn)];
+    const [sx, sz] = [Exact.cos(turn), -Exact.sin(turn)];
     for (const side of [-1, 1]) {
-      const [x, z] = [mx + side * sx * 4.3 + Math.sin(turn) * 0.75, mz + side * sz * 4.3 + Math.cos(turn) * 0.75];
+      const [x, z] = [mx + side * sx * 4.3 + Exact.sin(turn) * 0.75, mz + side * sz * 4.3 + Exact.cos(turn) * 0.75];
       b.banner(x, level(floor) + 5.5, z, turn, 1.9, 4.3, banners, 1);
     }
   }
@@ -443,7 +444,7 @@ function mill(b: Builder, { storeys }: DressedCastle, { to, lowest }: Lie) {
   const at = (out: number): [number, number] => to([x - ix * out, y - iy * out]);
   const [wx, wz] = at(1.44);
   const [nx, nz] = at(0);
-  const turn = Math.atan2(wx - nx, wz - nz);
+  const turn = Exact.atan2(wx - nx, wz - nz);
   const [R, broad, up] = [3.2, 1.5, lowest + 0.1];
   const place = (shape: THREE.BufferGeometry) => shape.rotateY(turn).translate(wx, up, wz);
   const WOOD: Rgb = [0.8, 0.7, 0.6];
@@ -455,7 +456,7 @@ function mill(b: Builder, { storeys }: DressedCastle, { to, lowest }: Lie) {
   const [sx, sz] = at(-0.95);
   const long = Math.hypot(sx - wx, sz - wz);
   b.shape('Rough timber', new THREE.CylinderGeometry(0.2, 0.2, long + 1.2, 8).rotateX(Math.PI / 2).rotateY(turn).translate((sx + wx) / 2, up, (sz + wz) / 2), { tint: WOOD, shadow: false });
-  b.solids.push(prism([[-R, -broad / 2], [R, -broad / 2], [R, broad / 2], [-R, broad / 2]].map(([p, q]) => [wx + p * Math.cos(turn) + q * Math.sin(turn), wz - p * Math.sin(turn) + q * Math.cos(turn)]), up - R, up + R));
+  b.solids.push(prism([[-R, -broad / 2], [R, -broad / 2], [R, broad / 2], [-R, broad / 2]].map(([p, q]) => [wx + p * Exact.cos(turn) + q * Exact.sin(turn), wz - p * Exact.sin(turn) + q * Exact.cos(turn)]), up - R, up + R));
   // Two stones on a stout frame, and the shaft that turns the upper one.
   const r = Math.min(1.5, 0.5 * ACROSS);
   for (const [y0, high] of [[0.7, 0.45], [1.18, 0.4]]) b.shape('Carved stone', new THREE.CylinderGeometry(r, r, high, 18).translate(sx, lowest + y0 + high / 2, sz), { sky: 0.25 });

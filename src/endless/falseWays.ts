@@ -1,4 +1,5 @@
 // What is in the ways of a castle that lead nowhere, for them not to look like ways at all: great closed doors, an alcove with a statue or a banner, or rough blocks.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import { STATUE_FIGURES } from '../gardenFitting';
 import type { Rgb } from '../maze/plan';
@@ -41,7 +42,7 @@ export function hangDoors(b: Builder, { x, y, z, turn, sky }: Stand, arch: Arch)
       const [near, far] = [0.012 + k * wide + PLANKS.apart / 2, 0.012 + (k + 1) * wide - PLANKS.apart / 2];
       const outline = new THREE.Shape([[near, 0.04], [far, 0.04], [far, highAt(far)], [near, highAt(near)]].map(([u, v]) => new THREE.Vector2(u * side, v)));
       const plank = new THREE.ExtrudeGeometry(outline, { depth: PLANKS.thick, bevelEnabled: false }).translate(0, 0, PLANKS.from);
-      const shade = 0.86 + 0.28 * (Math.abs(Math.sin((k + 1) * 12.9898 + side * 78.233) * 43758.5453) % 1);
+      const shade = 0.86 + 0.28 * (Math.abs(Exact.sin((k + 1) * 12.9898 + side * 78.233) * 43758.5453) % 1);
       b.shape('Rough timber', put(plank), { tint: [OAK[0] * shade, OAK[1] * shade, OAK[2] * shade], sky, shadow: false });
     }
     // Straps from the hinges nearly to where the leaves meet, each with a point.
@@ -50,7 +51,7 @@ export function hangDoors(b: Builder, { x, y, z, turn, sky }: Stand, arch: Arch)
       b.shape('Wrought iron', put(box(long, 0.1, 0.025, side * (arch.width / 2 - long / 2), arch.springing * up, front + 0.012)), { tint: IRON, sky, shadow: false });
       b.shape('Wrought iron', put(new THREE.CircleGeometry(0.11, 4).translate(side * (arch.width / 2 - long), arch.springing * up, front + 0.026)), { tint: IRON, sky, shadow: false });
     }
-    const [tx, tz] = [x + Math.cos(turn) * side * (arch.width / 2 + 0.4) + Math.sin(turn) * 0.72, z - Math.sin(turn) * side * (arch.width / 2 + 0.4) + Math.cos(turn) * 0.72];
+    const [tx, tz] = [x + Exact.cos(turn) * side * (arch.width / 2 + 0.4) + Exact.sin(turn) * 0.72, z - Exact.sin(turn) * side * (arch.width / 2 + 0.4) + Exact.cos(turn) * 0.72];
     b.shape('Wrought iron', new THREE.ConeGeometry(0.14, 0.5, 6).rotateX(Math.PI).translate(tx, y + 2.35, tz), { tint: IRON, sky, shadow: false });
     b.flames.push({ x: tx, y: y + 2.7, z: tz, size: 0.34 });
     b.shape('Wrought iron', put(new THREE.TorusGeometry(0.12, 0.02, 5, 12).translate(side * 0.24, 1.1, front + 0.05)), { tint: IRON, sky, shadow: false });
@@ -97,7 +98,7 @@ export function fillAlcove(b: Builder, { x, y, z, turn, sky }: Stand, dice: numb
     }
   } else b.banner(x, y + 3.75, z, turn, 1.5, 3, banners, sky);
   for (const side of [-1, 1]) {
-    const [cx, cz] = [x + Math.cos(turn) * side * 1.02 + Math.sin(turn) * 0.4, z - Math.sin(turn) * side * 1.02 + Math.cos(turn) * 0.4];
+    const [cx, cz] = [x + Exact.cos(turn) * side * 1.02 + Exact.sin(turn) * 0.4, z - Exact.sin(turn) * side * 1.02 + Exact.cos(turn) * 0.4];
     b.shape('Dyed', new THREE.CylinderGeometry(0.05, 0.06, 0.34, 7).translate(cx, y + STEP + 0.17, cz), { tint: [0.95, 0.9, 0.75], sky: 0.45, shadow: false });
     b.flames.push({ x: cx, y: y + STEP + 0.42, z: cz, size: 0.2 });
   }

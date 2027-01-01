@@ -1,4 +1,5 @@
 // Something solid, as a box or a slope. In metres, with x east, y up and z south.
+import * as Exact from '../exact';
 
 export interface Solid {
   x0: number; x1: number; y0: number; y1: number; z0: number; z1: number;
@@ -27,7 +28,7 @@ export function shareUp({ x0, x1, z0, z1, rises, slope, winds }: Solid, x: numbe
   let part = 1;
   if (slope) part = (slope.nx * (x - x0) + slope.nz * (z - z0) - slope.from) / (slope.to - slope.from);
   else if (winds) {
-    const on = (Math.atan2(z - z0 - winds.z, x - x0 - winds.x) - winds.from) * Math.sign(winds.turn);
+    const on = (Exact.atan2(z - z0 - winds.z, x - x0 - winds.x) - winds.from) * Math.sign(winds.turn);
     // Half way round the back of it one goes over from its head to its foot.
     const half = Math.abs(winds.turn) / 2;
     part = ((((on - half + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI + half) / Math.abs(winds.turn);

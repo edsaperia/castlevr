@@ -1,4 +1,5 @@
 // Makes a whole section ready to be shown and walked on, as plain arrays, so that another thread can do it and hand it over.
+import * as Exact from '../exact';
 import type { Sights } from './sights';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -227,11 +228,11 @@ export function makeSection(order: Order, spans: Spans): Made {
       // One is always further down, on the way through.
       if (isTop && tops === 2 * EACH - 1 && apart > 12) continue;
       if (works.some((other) => Math.hypot(other.at.x - at.x, other.at.z - at.z, (other.at.y - at.y) * 2) < apart)) continue;
-      const [w, d] = Math.abs(Math.sin(turn)) > 0.5 ? [WORKS.deep, WORKS.wide] : [WORKS.wide, WORKS.deep];
+      const [w, d] = Math.abs(Exact.sin(turn)) > 0.5 ? [WORKS.deep, WORKS.wide] : [WORKS.wide, WORKS.deep];
       const own = { x0: at.x - w / 2, x1: at.x + w / 2, z0: at.z - d / 2, z1: at.z + d / 2, y0: at.y, y1: at.y + WORKS.high };
       const next = spotsAround(spots, [own], [...solids, own], order.width, beside, climb, long);
       const out = WORKS.deep / 2 + 2;
-      const [mx, mz] = [at.x + Math.sin(turn) * out, at.z + Math.cos(turn) * out];
+      const [mx, mz] = [at.x + Exact.sin(turn) * out, at.z + Exact.cos(turn) * out];
       let [mouth, least] = [-1, Infinity];
       next.forEach(({ x, y, z, size }, k) => { const far = Math.hypot(x - mx, z - mz) - size * 0.3; if (size >= 0 && Math.abs(y - at.y) < 0.1 && far < least) [mouth, least] = [k, far]; });
       // None is made that would be shut in.
@@ -248,7 +249,7 @@ export function makeSection(order: Order, spans: Spans): Made {
     const order2 = rng() < 0.5 ? [0, 1, 1, 0] as const : [1, 0, 0, 1] as const;
     works.sort((a, b) => b.at.z - a.at.z).forEach((one, k) => {
       const out = WORKS.deep / 2 + 2;
-      const [mx, mz] = [one.at.x + Math.sin(one.turn) * out, one.at.z + Math.cos(one.turn) * out];
+      const [mx, mz] = [one.at.x + Exact.sin(one.turn) * out, one.at.z + Exact.cos(one.turn) * out];
       let least = Infinity;
       spots.forEach(({ x, y, z, size }, n) => { const far = Math.hypot(x - mx, z - mz) - size * 0.3; if (size >= 0 && Math.abs(y - one.at.y) < 0.1 && far < least) [one.mouth, least] = [n, far]; });
       one.most = Math.min(one.most, spots[one.mouth].size);

@@ -86,6 +86,24 @@ describe('the endless bridge', () => {
     expect([...seen].sort()).toEqual([0, 1, 2]);
     for (const { kind, state, below } of foes) if (kind < 3) { expect(state).toBe('walking'); expect(below).toBe(0); }
   });
+  it('always has a cloud in the sky ahead to be seen from under it, however many are taken', () => {
+    const { add, remove, world } = createBridgeWorld();
+    for (const one of sections(1, 108, 1, 2)) add.call({ remove }, one);
+    const haunts = createHaunts(createRng(5), () => world.spots, world.isSolid, 4);
+    const open = world.spots.filter((spot) => world.isUnderSky({ ...spot, y: spot.y + 1.6 }));
+    let none = 0;
+    for (let k = 0; k < 200; k++) {
+      const spot = open[Math.floor((k * open.length) / 200)];
+      const eye = { x: spot.x, y: spot.y + 1.6, z: spot.z };
+      const at = haunts.placeNeeded(eye, [], [], world.canSee);
+      if (!at) { none++; continue; }
+      expect(world.canSee(eye, at)).toBe(true);
+      expect(haunts.isLost({ at, size: at.size }, eye)).toBe(false);
+      // No other is needed then, if it is ahead.
+      if (Math.abs(Math.atan2(at.x - eye.x, eye.z - at.z)) <= 1) expect(haunts.placeNeeded(eye, [at], [at], world.canSee)).toBeUndefined();
+    }
+    expect(none).toBeLessThan(6);
+  }, 180_000);
   it('goes up and down, has castles on several levels, and has some that one leaves by another storey than one came in by', () => {
     const [gates, leaves] = [new Set<number>(), new Set<number>()];
     // A narrow bridge has no castles that climb by two storeys.

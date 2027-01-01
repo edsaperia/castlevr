@@ -1,5 +1,6 @@
 // Which rooms of a castle can be seen from a place: the one that it is in, and through each of its doors and arches whatever lies that
 // way, and so on. Heights are left out of it, so that now and then a room counts as seen that is not, but never the other way round.
+import * as Exact from '../exact';
 import type { DressedCastle, Filling, Point, Room } from '../original/castle.js';
 import type { Lie } from './keep';
 import { RISE } from './layout';
@@ -112,10 +113,10 @@ export function createLooker({ many, cells, lowest, ways }: Sights) {
       // One sees up and down a stair from anywhere near it.
       const broad = isStair ? 4.5 : SPARE;
       if (far < Math.max(AT_DOOR, broad)) { halves[k] = Math.PI; return; }
-      const [from, until] = [Math.atan2(z0 - z, x0 - x), Math.atan2(z1 - z, x1 - x)];
+      const [from, until] = [Exact.atan2(z0 - z, x0 - x), Exact.atan2(z1 - z, x1 - x)];
       const by = off(until, from);
       middles[k] = from + by / 2;
-      halves[k] = Math.abs(by) / 2 + Math.asin(Math.min(1, broad / far));
+      halves[k] = Math.abs(by) / 2 + Exact.asin(Math.min(1, broad / far));
     });
     // A head may be a little over the floor above, on a stair.
     const cell = cells.find(({ outline }) => isIn(outline, x, z));

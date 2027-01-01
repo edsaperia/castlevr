@@ -1,4 +1,5 @@
 // Stairs with a rail up each side, and the towers of the castle generator: for the castles, and for what goes out from them. In metres.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import { pointedArch, slab } from '../props/arches';
 import { box } from '../props/parts';
@@ -14,10 +15,10 @@ export const faceted = (shape: THREE.BufferGeometry) => { const own = shape.inde
 const EIGHTH = Math.PI / 8;
 /** Eight sides, from one half breadth to another. */
 export const octagon = (x: number, z: number, below: number, above: number, y0: number, y1: number) =>
-  faceted(new THREE.CylinderGeometry(above / Math.cos(EIGHTH), below / Math.cos(EIGHTH), y1 - y0, 8).rotateY(EIGHTH).translate(x, (y0 + y1) / 2, z));
+  faceted(new THREE.CylinderGeometry(above / Exact.cos(EIGHTH), below / Exact.cos(EIGHTH), y1 - y0, 8).rotateY(EIGHTH).translate(x, (y0 + y1) / 2, z));
 /** The generator's own spire, which flares at its foot, with a gilded point. */
 export const spire = (b: Builder, x: number, z: number, half: number, y: number, high: number) => {
-  const line = SPIRE.map(([share, up]) => new THREE.Vector2((share * half) / Math.cos(EIGHTH), y + up * high));
+  const line = SPIRE.map(([share, up]) => new THREE.Vector2((share * half) / Exact.cos(EIGHTH), y + up * high));
   b.shape('Roof slates', faceted(new THREE.LatheGeometry(line, 8).rotateY(EIGHTH).translate(x, 0, z)));
   b.shape('Gilding', new THREE.OctahedronGeometry(0.4).scale(1, 2.6, 1).translate(x, y + high + 0.7, z));
 };
@@ -27,7 +28,7 @@ export const tower = (b: Builder, x: number, z: number, half: number, foot: numb
   for (let y = Math.max(foot, 0) + RISE; y < top - 3; y += RISE) b.shape('Carved stone', octagon(x, z, half + 0.18, half + 0.18, y - 0.2, y + 0.2), { shadow: false });
   b.shape('Carved stone', octagon(x, z, half, half * 1.08 + 0.2, top - 1.2, top), { shadow: false });
   const edge = half * 1.08 + 0.2;
-  const long = 2 * edge * Math.tan(EIGHTH);
+  const long = 2 * edge * Exact.tan(EIGHTH);
   for (let k = 0; k < 8; k++) {
     const put = (shape: THREE.BufferGeometry) => shape.rotateY(k * 2 * EIGHTH).translate(x, 0, z);
     b.shape('Ashlar wall', put(box(long, 0.8, 0.45, 0, top + 0.4, edge - 0.23)));
@@ -42,8 +43,8 @@ export const tower = (b: Builder, x: number, z: number, half: number, foot: numb
       b.pane(put(new THREE.ShapeGeometry(new THREE.Shape(pointedArch(w, h, 3))).translate(0, y, half + 0.13)), WINDOWS.short[k % 2]);
     }
     if (!hasPinnacles || half < 3) continue;
-    const at = (edge - 0.3) / Math.cos(EIGHTH);
-    const [px, pz] = [x + at * Math.sin((2 * k + 1) * EIGHTH), z + at * Math.cos((2 * k + 1) * EIGHTH)];
+    const at = (edge - 0.3) / Exact.cos(EIGHTH);
+    const [px, pz] = [x + at * Exact.sin((2 * k + 1) * EIGHTH), z + at * Exact.cos((2 * k + 1) * EIGHTH)];
     b.shape('Carved stone', box(0.7, 2.6, 0.7, px, top + 1.3, pz));
     b.shape('Roof slates', faceted(new THREE.ConeGeometry(0.62, 2.4, 4)).translate(px, top + 3.8, pz));
   }

@@ -126,6 +126,8 @@ export interface Storm {
 export interface StormParts {
   /** Thinks of a place for a cloud. */
   placeOne: (others: readonly Gap[]) => Gap | undefined;
+  /** A place for one that is needed, if there is none in the sky to be seen, where there should be. */
+  placeNeeded: (here: readonly Gap[], others: readonly Gap[]) => Gap | undefined;
   /** Whether there is room for one here. */
   isClear(at: Gap): boolean;
   /** Hears where a cloud is taken from. */
@@ -147,9 +149,9 @@ export interface StormParts {
   tooFew(): void;
 }
 
-export function createStorm({ placeOne, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
+export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
   const object = new THREE.Group();
-  const sky = createClouds(Math.random, placeOne);
+  const sky = createClouds(Math.random, placeOne, placeNeeded);
   const own = createRng(5);
   const shapes = Array.from({ length: SHAPES }, (_, k) => cloudGeometry(own, k / (SHAPES - 1)));
   /** Its shape is one of those for about its size. */

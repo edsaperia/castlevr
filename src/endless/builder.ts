@@ -1,4 +1,5 @@
 // What everything on the endless bridge is put together from: stone that is there to be seen and to be run into. In metres.
+import * as Exact from '../exact';
 import { laid, thicknessOf } from './layers';
 import * as THREE from 'three';
 import type { GardenModel } from '../gardenFitting';
@@ -193,7 +194,7 @@ export class Builder {
     for (let k = 0; k < corners.count; k++) {
       const [u, v] = [corners.getX(k) * 2, corners.getY(k) + 0.5];
       const point = height * 0.13 * (1 - Math.abs(Math.abs(u) - 0.5) * 2);
-      const fold = Math.sin(u * 7 + 0.6 + v) * 0.6 + Math.sin(u * 3.1 - v * 4) * 0.4;
+      const fold = Exact.sin(u * 7 + 0.6 + v) * 0.6 + Exact.sin(u * 3.1 - v * 4) * 0.4;
       corners.setXYZ(k, (u * width) / 2, -height + height * 0.13 - point + v * (height * 0.87 + point), 0.2 + fold * 0.12 * (1 - v));
     }
     whole.computeVertexNormals();
@@ -242,7 +243,7 @@ export class Builder {
         places.setXYZ(n, a * swell, b * swell * 0.85, c * swell);
       }
       crown.computeVertexNormals();
-      this.shape('Dyed', crown.translate(x + out * Math.cos(angle), y + high + (k ? this.between(0.2, 1) : 1.3) * size, z + out * Math.sin(angle)), { tint, sky: 0.9 });
+      this.shape('Dyed', crown.translate(x + out * Exact.cos(angle), y + high + (k ? this.between(0.2, 1) : 1.3) * size, z + out * Exact.sin(angle)), { tint, sky: 0.9 });
     }
     this.solid(x, z, 0.5 * size, 0.5 * size, y, y + high);
   }

@@ -22,6 +22,8 @@ const CEILING = { share: 0.62, more: 0.25, least: 2.3 };
 /** Where there is little room it may be as much smaller as this. */
 const SMALLER = [1, 0.8, 0.62] as const;
 const TRIES = 40;
+/** Under the open sky there is always one to be seen: no further to either side of straight ahead than this, and between so high and so high, as angles, and so far off. */
+const SURE = { aside: 1, low: 0.25, high: 1, near: 25, far: 60, tries: 30, /** As high as it may be where walls are ahead. */ over: 1.45 };
 
 const flat = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -67,6 +69,29 @@ export function createHaunts(rng: Rng, floors: readonly Place[] | (() => readonl
           const area = areaOf(at);
           if (clouds.filter((other) => areaOf(other) === area).length >= leftIn(at)) break;
           if (isApart(at, clouds) && isClear(at)) return at;
+        }
+      }
+      return undefined;
+    },
+    /** A place for one that is needed, as there is none in the sky before the player to be seen from where they are. Where nothing but
+     * walls are ahead, any way will do. */
+    placeNeeded(player: Place, here: readonly Gap[], clouds: readonly Gap[], canSee: (from: Place, to: Place) => boolean): Gap | undefined {
+      const all = floorsNow();
+      if (!all.length) return undefined;
+      const seen = here.filter((cloud) => cloud.size >= sizeAt(SKY.from) * SMALLER[2] && cloud.y > player.y && canSee(player, cloud));
+      for (const [aside, top] of [[SURE.aside, SURE.high], [Math.PI, SURE.over]]) {
+        if (seen.some((cloud) => Math.abs(Math.atan2(cloud.x - player.x, player.z - cloud.z)) <= aside + 0.01 && Math.atan2(cloud.y - player.y, flat(cloud, player)) < top + 0.1)) return undefined;
+        for (let tries = 0; tries < SURE.tries; tries++) {
+          // Nearly straight ahead and low first, where it is seen at once.
+          const wide = (tries + 1) / SURE.tries;
+          const turn = (rng() * 2 - 1) * aside * wide;
+          const up = SURE.low + rng() * (top - SURE.low) * wide;
+          const far = (SURE.near + rng() * (SURE.far - SURE.near)) * Math.cos(up);
+          const high = far * Math.tan(up);
+          const at = { x: player.x + Math.sin(turn) * far, y: player.y + high, z: player.z - Math.cos(turn) * far, size: sizeAt(Math.max(SKY.from, high)) };
+          // Not so far behind them that it would leave again.
+          if (isOneWay && at.z > player.z + SKY.behind * 0.8) continue;
+          if (isApart(at, clouds) && isClear(at) && canSee(player, at)) return at;
         }
       }
       return undefined;

@@ -10,7 +10,7 @@ describe('What is seen of a castle', () => {
     const look = createLooker(sights!);
     expect(lots.some(({ rooms }) => rooms?.length)).toBe(true);
     let [inside, share] = [0, 0];
-    for (let k = 0; k < spots.length; k += 97) {
+    for (let k = 0; k < spots.length; k += 11) {
       const { x, y, z } = spots[k];
       const seen = [...look(x, y + 1.6, z)];
       expect(seen.some((one) => one)).toBe(true);

@@ -1,5 +1,6 @@
 // Wild country on the bridge, on the ground that `terrain.ts` makes up: its cliffs, its stream with a fall over every brink, its trails,
 // and the woods, rocks, brushwood and tall grass that are on it. In metres, and forwards is towards -z.
+import * as Exact from '../exact';
 import * as THREE from 'three';
 import { hash01 } from '../materials/noise';
 import type { Rgb } from '../maze/plan';
@@ -73,20 +74,20 @@ function pine(b: Builder, x: number, z: number, y: number, size: number) {
 function oldTree(b: Builder, x: number, z: number, y: number, size: number) {
   const high = b.between(2.4, 3.4) * size;
   const lean = b.between(0, 6.3);
-  const bend: [number, number, number] = [x + Math.cos(lean) * 0.45 * size, y + high * 0.55, z + Math.sin(lean) * 0.45 * size];
-  const crown: [number, number, number] = [x + Math.cos(lean + 1.6) * 0.4 * size, y + high, z + Math.sin(lean + 1.6) * 0.4 * size];
+  const bend: [number, number, number] = [x + Exact.cos(lean) * 0.45 * size, y + high * 0.55, z + Exact.sin(lean) * 0.45 * size];
+  const crown: [number, number, number] = [x + Exact.cos(lean + 1.6) * 0.4 * size, y + high, z + Exact.sin(lean + 1.6) * 0.4 * size];
   limb(b, [x, y - 0.4, z], bend, 0.42 * size, 0.28 * size);
   limb(b, bend, crown, 0.29 * size, 0.18 * size);
-  for (let k = 0; k < 3; k++) { const at = lean + k * 2.1; limb(b, [x + Math.cos(at) * 0.75 * size, y - 0.15, z + Math.sin(at) * 0.75 * size], [x, y + 0.55 * size, z], 0.06, 0.2 * size, true); }
+  for (let k = 0; k < 3; k++) { const at = lean + k * 2.1; limb(b, [x + Exact.cos(at) * 0.75 * size, y - 0.15, z + Exact.sin(at) * 0.75 * size], [x, y + 0.55 * size, z], 0.06, 0.2 * size, true); }
   const isBare = b.season === 'winter' || b.chance(0.08);
   const tint = b.pick(LEAVES[b.season === 'spring' ? 'summer' : b.season]);
   const boughs = isBare ? 7 : 5;
   for (let k = 0; k < boughs; k++) {
     const [angle, long] = [k * ((2 * Math.PI) / boughs) + b.between(-0.4, 0.4), b.between(1.4, 2.4) * size];
     const from = k % 2 ? bend : crown;
-    const to: [number, number, number] = [from[0] + Math.cos(angle) * long, from[1] + b.between(0.3, 1.2) * size, from[2] + Math.sin(angle) * long];
+    const to: [number, number, number] = [from[0] + Exact.cos(angle) * long, from[1] + b.between(0.3, 1.2) * size, from[2] + Exact.sin(angle) * long];
     limb(b, from, to, 0.13 * size, 0.05 * size);
-    if (isBare) for (const aside of [-0.5, 0.5]) limb(b, to, [to[0] + Math.cos(angle + aside) * 0.9 * size, to[1] + 0.6 * size, to[2] + Math.sin(angle + aside) * 0.9 * size], 0.05 * size, 0.01, true);
+    if (isBare) for (const aside of [-0.5, 0.5]) limb(b, to, [to[0] + Exact.cos(angle + aside) * 0.9 * size, to[1] + 0.6 * size, to[2] + Exact.sin(angle + aside) * 0.9 * size], 0.05 * size, 0.01, true);
     else leaves(b, to[0], to[1] + 0.3 * size, to[2], b.between(0.95, 1.4) * size, mixed(tint, b.between(0.75, 1.15)), 0.7);
   }
   if (!isBare) leaves(b, crown[0], crown[1] + 0.9 * size, crown[2], 1.4 * size, tint, 0.75);
@@ -99,7 +100,7 @@ function tuft(b: Builder, x: number, z: number, y: number, tall: number, isFern:
   const turn = b.between(0, 6);
   for (let k = 0; k < many; k++) {
     const angle = turn + (k / many) * 2 * Math.PI;
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const [cos, sin] = [Exact.cos(angle), Exact.sin(angle)];
     const [out, wide, high] = isFern ? [0.75, 0.13, tall * b.between(0.5, 0.8)] : [b.between(0.12, 0.4), 0.05, tall * b.between(0.65, 1.1)];
     const root = isFern ? 0.05 : 0.14 * b.rng();
     const [p, q] = [[x + cos * root - sin * wide, y - 0.05, z + sin * root + cos * wide], [x + cos * root + sin * wide, y - 0.05, z + sin * root - cos * wide]];
@@ -207,7 +208,7 @@ export function wild(b: Builder, width: number, climb: number): number {
     const drop = one.y - next.y;
     const course = [[0, 0], [0.7, 0.03], [1.3, 0.25], [1.8, 1], [2.1, Math.max(1.3, drop * 0.7)], [2.3, drop + 0.3]];
     for (let m = 0; m + 1 < course.length; m++) for (let n = 0; n < 4; n++) {
-      const at = (c: number, part: number) => sideOf(k, (part / 4 - 0.5) * 2 * one.wide * (0.92 + 0.05 * c), one.y - course[c][1], course[c][0] + 0.12 * Math.sin(part * 2.4 + c));
+      const at = (c: number, part: number) => sideOf(k, (part / 4 - 0.5) * 2 * one.wide * (0.92 + 0.05 * c), one.y - course[c][1], course[c][0] + 0.12 * Exact.sin(part * 2.4 + c));
       const [p, q, r, s] = [at(m, n), at(m, n + 1), at(m + 1, n + 1), at(m + 1, n)];
       over([p, q, r, p, r, s]);
     }
@@ -263,7 +264,7 @@ export function wild(b: Builder, width: number, climb: number): number {
   const isByCliff = (x: number, z: number, far: number) => { for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) { const [i, j] = [Math.floor((x + p * far + half) / dx), Math.floor((z + q * far - z0) / dz)]; if (isIn(i, j) && isCliff(i, j)) return true; } return false; };
   const trailOff = (x: number, z: number) => Math.min(...trails.map((line) => nearestOf(line, x, z).off));
   const [p1, p2] = [b.between(0, 6), b.between(0, 6)];
-  const woods = (x: number, z: number) => 0.5 + 0.28 * Math.sin(x * 0.17 + p1) + 0.28 * Math.sin(z * 0.19 + p2 + x * 0.05);
+  const woods = (x: number, z: number) => 0.5 + 0.28 * Exact.sin(x * 0.17 + p1) + 0.28 * Exact.sin(z * 0.19 + p2 + x * 0.05);
   const area = width * long;
   const stood: { x: number; z: number; r: number }[] = [];
   const place = (r: number) => {
@@ -296,14 +297,14 @@ export function wild(b: Builder, width: number, climb: number): number {
   }
   for (const { x, z } of falls) for (let k = 0; k < 9; k++) {
     const angle = (k / 9) * 2 * Math.PI;
-    const [p, q] = [x + 3.6 * Math.cos(angle), z + 3.6 * Math.sin(angle)];
+    const [p, q] = [x + 3.6 * Exact.cos(angle), z + 3.6 * Exact.sin(angle)];
     if (Math.abs(p) < half - 1 && wetAt(p, q) > -0.3 && wetAt(p, q) < 1.5 && !isByCliff(p, q, 0.3)) rock(b, p, q, groundAt(p, q), b.between(0.3, 0.75), tone);
   }
   for (let k = 0; k < 3; k++) {
     const at = place(2.2);
     if (!at.isFree) continue;
     const [angle, far] = [b.between(0, 6), b.between(1.6, 2.6)];
-    const end = (part: number): [number, number, number] => { const [x, z] = [at.x + Math.cos(angle) * far * part, at.z + Math.sin(angle) * far * part]; return [x, groundAt(Math.max(-half, Math.min(half, x)), Math.max(z0, Math.min(z1, z))) + 0.3, z]; };
+    const end = (part: number): [number, number, number] => { const [x, z] = [at.x + Exact.cos(angle) * far * part, at.z + Exact.sin(angle) * far * part]; return [x, groundAt(Math.max(-half, Math.min(half, x)), Math.max(z0, Math.min(z1, z))) + 0.3, z]; };
     limb(b, end(-1), end(1), 0.36, 0.26);
     b.solid(at.x, at.z, 1, 1, at.y - 0.3, at.y + 0.55);
     stood.push({ ...at, r: 1.4 });

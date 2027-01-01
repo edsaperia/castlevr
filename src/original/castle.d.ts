@@ -46,6 +46,7 @@ export class Storeys {
   at(floor: number, cell: string | undefined): Filling;
   standing(floor: number, cell: string, side: Side): Standing;
   isOverChannel(cell: string | undefined): boolean;
+  opening(floor: number, one: string, other: string): Opening | undefined;
 }
 /** Every roof, by `floor cell`, where the floor is the one that would be over it: which of its sides have battlements, and how high it is over their corners and in the middle. */
 export function layOutRoofs(storeys: Storeys): ReadonlyMap<string, { floor: number; cell: string; kind: 'pitched' | 'spire' | 'broken'; edges: readonly boolean[]; rim: readonly number[]; middle: number }>;

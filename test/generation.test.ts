@@ -3,7 +3,7 @@ import { GENERATION } from '../src/endless/settings';
 import { sections } from './endlessSections';
 
 // If this fails, bridges are no longer made as they were: raise `GENERATION`, and write it here with the new mark.
-const MADE = { generation: 4, mark: 'b947ce24' };
+const MADE = { generation: 5, mark: 'd35bf969' };
 
 it('makes the same bridges for as long as it says that it does', () => {
   let mark = 2166136261;

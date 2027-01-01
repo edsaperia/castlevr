@@ -18,6 +18,7 @@ the bridge behind you goes, nothing destroys them, and they only aim at mechs, t
 To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses; 1, 2 and 3 make a sentry, a click throws it, and the same key takes it back. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, its cross makes sentries (to the side, down and up), and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
 
 Clouds hang under the ceilings of rooms, and high in the sky in the open, and are larger the higher they are. They gather most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
+Under the open sky there is always one to be seen ahead, or overhead where there are walls ahead.
 
 Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
 

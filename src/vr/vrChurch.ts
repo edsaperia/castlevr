@@ -218,7 +218,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     hoard.tell('Your sentry is lost in the clouds', 'They have given you its bolts back');
   });
   const storm: Storm = createStorm({
-    placeOne: (others) => haunts.placeOne(head, others), isClear: (at) => haunts.isClear(at), taken: (at) => haunts.take(at), isLost: (cloud) => haunts.isLost(cloud, head),
+    placeOne: (others) => haunts.placeOne(head, others),
+    placeNeeded: (here, others) => (world.isUnderSky(head) ? haunts.placeNeeded(head, here, others, (from, to) => world.canSee(from, to)) : undefined),
+    isClear: (at) => haunts.isClear(at), taken: (at) => haunts.take(at), isLost: (cloud) => haunts.isLost(cloud, head),
     canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
     sentries, head: camera, tooFew: () => hoard.tell(`A sentry takes ${COSTS} bolts`, 'Draw more out of the clouds'),
   });
