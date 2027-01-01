@@ -18,7 +18,7 @@ const HIGH = 1.15;
 export interface Piece { kind: number; at: Place; /** Seconds that it has been there. */ age: number }
 
 /** What a hoard is drawn from. */
-export interface Loot { pieces: readonly Piece[]; found(): number; pass(seconds: number, player: Place): Piece | undefined }
+export interface Loot { pieces: readonly Piece[]; found(): number; pass(seconds: number, player: Place): Piece | undefined; /** Whether a place is in a room that the player cannot see into. */ isShut?(at: Place): boolean }
 /** The most pieces that any has at a time. */
 const SHOWS = 32;
 /** And from how far off, along and up or down. */
@@ -164,6 +164,8 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
           mesh.scale.setScalar(1e-4);
           return;
         }
+        if (time >= 3 && loot.isShut?.({ ...own.at, y: own.at.y + HIGH })) { mesh.visible = false; return; }
+        mesh.frustumCulled = time >= 3;
         mesh.geometry = shapes[own.kind];
         at.set(own.at.x, own.at.y + HIGH + 0.08 * Math.sin(time * 1.6 + k), own.at.z).multiplyScalar(metres(1));
         mesh.position.copy(at);
@@ -185,6 +187,7 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
         const mesh = meshes[meshes.length - 1];
         if (part >= 1) taken = undefined;
         else {
+          mesh.frustumCulled = false;
           mesh.geometry = shapes[taken.kind];
           head.getWorldPosition(to).y -= metres(0.35);
           mesh.position.lerpVectors(taken.from, to, part * part);

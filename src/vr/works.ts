@@ -104,7 +104,7 @@ export function createWorksShown(glows: Glows) {
       const one = all.find((other) => other.key === key);
       return one && mouthOf(one, WORKS.deep / 2, 1.5).clone();
     },
-    draw(seconds: number, all: readonly Works[], leftOf: (key: string) => number, isFriendly: boolean, paintAt?: (at: Place, which: 0 | 1) => MechPaint | undefined) {
+    draw(seconds: number, all: readonly Works[], leftOf: (key: string) => number, isFriendly: boolean, isShut: (at: Place) => boolean, paintAt?: (at: Place, which: 0 | 1) => MechPaint | undefined) {
       time += seconds;
       for (const ages of [opened, jolted, burnt]) for (const [key, age] of ages) ages.set(key, age + seconds);
       meshes.forEach((mesh, k) => {
@@ -121,6 +121,7 @@ export function createWorksShown(glows: Glows) {
         mesh.position.set(metres(x), metres(y), metres(z));
         mesh.rotation.set(0, own.turn, 0.03 * jolt * Math.sin(time * 40));
         mesh.scale.setScalar(1);
+        if (time >= 3 && isShut({ x, y: y + 1, z })) { mesh.visible = false; return; }
         const hue = isFriendly ? PINK : FIRE;
         if (left > 0) {
           // It burns lower the more it has been hit, and flares as one comes out. It breathes slowly.

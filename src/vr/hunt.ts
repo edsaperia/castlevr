@@ -418,6 +418,8 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           const [x, y, z] = [foe.at.x - player.eye.x, foe.at.y + foe.height / 2 - player.eye.y, foe.at.z - player.eye.z];
           const far = Math.hypot(x, y, z);
           if (far > 6 + foe.height && x * player.look.x + y * player.look.y + z * player.look.z < BEHIND * far) mesh.visible = shadow.visible = false;
+          // Nor one in a room that they cannot see into.
+          else if (!foe.sees && !foe.hop && world.isShut?.({ ...foe.at, y: foe.at.y + 0.3 }) && world.isShut({ ...foe.at, y: foe.at.y + foe.height })) mesh.visible = shadow.visible = false;
         }
         const half = metres(foe.height * models[foe.kind].across * 0.6);
         shadow.position.set(metres(foe.at.x), metres(foe.at.y + foe.below) + 0.02, metres(foe.at.z));
@@ -443,7 +445,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       }
       const made = foes.takeMade();
       if (made) sounds.play(isFriendly ? 'pop' : 'thump', 0.9, 0.5, machines.open(made, world.works?.() ?? []));
-      machines.draw(seconds, (world.works?.() ?? []).filter(({ at }) => world.isUpAt?.(at) ?? true), foes.leftOf, isFriendly, paintAt);
+      machines.draw(seconds, (world.works?.() ?? []).filter(({ at }) => world.isUpAt?.(at) ?? true), foes.leftOf, isFriendly, (at) => world.isShut?.(at) ?? false, paintAt);
       torches.end();
       hearts.begin(head);
       for (const [k, shot] of foes.shots.entries()) {

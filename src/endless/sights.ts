@@ -22,7 +22,8 @@ export interface Sights {
 
 export function sightsOf({ storeys, peeps, windows }: DressedCastle, { to, level }: Lie): { sights: Sights; numberOf: (room: Room) => number } {
   const { plan } = storeys;
-  const numbers = new Map(plan.rooms.filter(({ openToSky }) => !openToSky).map(({ id }, k) => [id, k + 1]));
+  // Now and then two parts of a castle go by the same id: those count as one room, so that the numbers have no gaps.
+  const numbers = new Map([...new Set(plan.rooms.filter(({ openToSky }) => !openToSky).map(({ id }) => id))].map((id, k) => [id, k + 1]));
   const numberOf = (room: Room) => numbers.get(room.id) ?? OUTDOORS;
   const roomOf = (one: Filling) => (one === 'solid' ? NONE : one ? numberOf(one) : OUTDOORS);
   const ways = new Map<string, Sights['ways'][number]>();

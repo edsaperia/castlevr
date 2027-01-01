@@ -62,7 +62,7 @@ function cloudGeometry(rng: Rng, grand: number): THREE.BufferGeometry {
   }
   const [long, high] = [Math.max(...balls.map(({ x, z, r }) => Math.hypot(x, z) + r)), Math.max(...balls.map(({ y, r }) => y + r))];
   const s = metres(1) / long;
-  return mergeGeometries(balls.map(({ x, y, z, r }) => new THREE.IcosahedronGeometry(r * s, 2).translate(x * s, (y - high / 2) * s, z * s)));
+  return mergeGeometries(balls.map(({ x, y, z, r }) => new THREE.IcosahedronGeometry(r * s, 1).translate(x * s, (y - high / 2) * s, z * s)));
 }
 
 const cloudMaterial = () => new THREE.ShaderMaterial({

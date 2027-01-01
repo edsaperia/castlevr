@@ -53,6 +53,8 @@ function bandGeometry(count: number) {
         }
       }
     },
+    /** Draws only the lines from one to another, and always one, for its shader to be kept. */
+    only(first: number, last: number) { geometry.setDrawRange(first * STEPS * 6, Math.max(1, last + 1 - first) * STEPS * 6); },
     dim(line: number) {
       for (let k = line * each; k < (line + 1) * each; k++) look.setZ(k, 0);
     },
@@ -115,6 +117,7 @@ function createGhosts() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   let next = 0;
+  let newest = -Infinity;
   /** Those that were left since the last picture. */
   const left = Array.from({ length: GHOSTS }, () => false);
   return {
@@ -123,10 +126,13 @@ function createGhosts() {
     finish() {
       if (left.includes(true)) band.changed(left);
       left.fill(false);
+      const isGone = material.uniforms.now.value - newest > LINGERS;
+      band.only(0, isGone ? 0 : GHOSTS - 1);
     },
     leave(corners: readonly THREE.Vector3[], { start, end }: Look, bright: number) {
       band.write(next, corners, (part) => metres(GHOST_WIDTH) * Math.max(0.35, THREE.MathUtils.lerp(start, end, part)), bright, material.uniforms.now.value);
       left[next] = true;
+      newest = material.uniforms.now.value;
       next = (next + 1) % GHOSTS;
     },
   };
@@ -223,6 +229,8 @@ export function createArcs(most: number, calm = most) {
       wasShown.forEach((was, a) => { if (was && !isShown[a]) band.dim(a); });
       const lines = isShown.map((is, a) => is || wasShown[a]);
       if (lines.includes(true)) band.changed(lines);
+      const first = lines.indexOf(true);
+      band.only(Math.max(0, first), first < 0 ? 0 : lines.lastIndexOf(true));
       ghosts.finish();
     },
   };

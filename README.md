@@ -1,6 +1,6 @@
 # Castle VR
 
-A great church and a labyrinth of halls, towers and courts round it, to explore with a VR headset, and lightning to play with. It is a web page: open
+An endless bridge with castle after castle on it, to explore with a VR headset, and lightning to play with. There is also a great church with a labyrinth of halls, towers and courts round it. It is a web page: open
 **https://edsaperia.github.io/castlevr/** in the headset's browser and press Enter VR.
 
 - **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
@@ -8,7 +8,7 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
   Keep the trigger pressed and sweep over more clouds to draw from each of them. Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
   where you aim, and each bolt that you hold is a thin arc between them.
-- **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the endless bridge.
+- **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the church and back.
 
 **Sentries** fight for you. Put the points of your wands together, pull both triggers, and draw the points apart: to the sides for a gatling (three
 turning wands, rapid and inaccurate, 40 m), ahead and back for a sniper (one long wand, slow and sure, 200 m), up and down for a mortar (orbs over the walls, which burst into a
@@ -57,7 +57,7 @@ Elsewhere the ground goes up and down too: terraces with broad stairs between th
 several levels, some are left a storey or two higher or lower than they are entered, the longer gaps go over a ridge or down through a valley, and from their upper floors covered wings lead out over the gardens.
 
 The pause also sets its width, from 84 to 120 m in steps of 12; it is 108 m to begin with. To see the same bridge again, open
-`https://edsaperia.github.io/castlevr/?bridge&width=96&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
+`https://edsaperia.github.io/castlevr/?width=96&seed=7`, and `&from=12` starts at that section of it (the first castle begins at 2).
 
 What comes next is in [BACKLOG.md](BACKLOG.md).
 

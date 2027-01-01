@@ -14,6 +14,8 @@ const LOST = 44;
 const LOST_OUTSIDE = 190;
 /** In a second it goes through so many hundreds of spots. */
 const LOOKS = 1100;
+/** Seconds from one time that a mech looks for the player to the next. */
+const LOOKS_IN = { near: 0.08, far: 0.14 };
 /** Nobody sees this far round from where they look, in a headset either. */
 const SEEN_WITHIN = (75 * Math.PI) / 180;
 /** Turns in a second. */
@@ -289,7 +291,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
 
   function isSeen(at: Place, height: number, half: number, { eye, look }: Player): boolean {
     const isAhead = [-half, 0, half].some((aside) => Math.abs(turned(Math.atan2(at.x + aside - eye.x, at.z + aside - eye.z) - Math.atan2(look.x, look.z))) < SEEN_WITHIN);
-    if (!isAhead) return false;
+    if (!isAhead || (world.isShut?.({ ...at, y: at.y + 0.3 }) && world.isShut({ ...at, y: at.y + height }))) return false;
     // From afar one look at its middle and one at its head will do.
     if (flat(at, eye) > 45) return [0.5, 0.95].some((part) => world.canSee(eye, { x: at.x, y: at.y + part * height, z: at.z }));
     return [0.1, 0.5, 0.95].some((part) => [-half, 0, half].some((x) => [-half, half].some((z) => world.canSee(eye, { x: at.x + x, y: at.y + part * height, z: at.z + z }))));
@@ -518,8 +520,9 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     foe.looksIn -= seconds;
     if (foe.looksIn <= 0) {
       // Those far off look less often, for it takes the longer.
-      foe.looksIn = away > 25 ? 0.12 + 0.08 * rng() : 0;
-      foe.sees = world.canSee({ x: foe.at.x, y: foe.at.y + (foe.isPosted ? Math.max(1.9, foe.height * 0.8) : foe.height * 0.8), z: foe.at.z }, eye);
+      foe.looksIn = away > 25 ? LOOKS_IN.far + 0.08 * rng() : LOOKS_IN.near + 0.03 * rng();
+      const isShut = !foe.isPosted && world.isShut?.({ ...foe.at, y: foe.at.y + foe.height * 0.8 });
+      foe.sees = !isShut && world.canSee({ x: foe.at.x, y: foe.at.y + (foe.isPosted ? Math.max(1.9, foe.height * 0.8) : foe.height * 0.8), z: foe.at.z }, eye);
       // It may see them over an edge that its gun is under, and then it comes on.
       foe.canShoot = foe.sees && world.canSee(muzzleOf(foe, kinds), { ...eye, y: eye.y - 0.4 });
     }

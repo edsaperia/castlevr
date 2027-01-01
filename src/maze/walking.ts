@@ -224,6 +224,8 @@ export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | '
   works?(): readonly Works[];
   /** Whether what is here stands already, and is not still on its way up. */
   isUpAt?(at: Place): boolean;
+  /** Whether this is in a room that the player surely cannot see into, from where they were last. */
+  isShut?(at: Place): boolean;
   /** Whether it is dark here by day too: far from windows, fires and the open sky. */
   isDark?(at: Place): boolean;
   /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */

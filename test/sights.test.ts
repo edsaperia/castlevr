@@ -32,4 +32,14 @@ describe('What is seen of a castle', () => {
     expect([...look(9, 1.6, 3)]).toEqual([0, 1, 1, 1]);
     expect([...look(15, 1.6, 3)]).toEqual([0, 0, 1, 1]);
   });
+
+  it('has a place for every room, also where two go by the same name', () => {
+    // These castles were left out of the bridge once, as their last rooms had none.
+    for (const seed of [422, 203]) {
+      const [{ sights }] = sections(seed, 108, 2, 1);
+      const rooms = [...sights!.ways.flatMap((way) => way.rooms), ...sights!.cells.flatMap((cell) => cell.rooms)];
+      expect(Math.max(...rooms), `${seed}`).toBeLessThan(sights!.many);
+      expect(createLooker(sights!)(0, 1.7, -10)).toHaveLength(sights!.many);
+    }
+  });
 });

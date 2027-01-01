@@ -28,6 +28,8 @@ import { mixColours } from '../sky/colour';
 import { mixSky } from '../sky/mixSky';
 import type { SkySettings, Weather } from '../sky/settings';
 import { createSky } from '../sky/sky';
+import { sleeps } from '../render/sleeps';
+import { createShadows } from '../render/shadowsInTurn';
 import { toneMapped } from '../render/toneMapped';
 import { createRain } from '../endless/rain';
 import type { MechModel } from '../mechs/models';
@@ -122,8 +124,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   renderer.xr.setFoveation(1);
   // What is near goes first, whatever it is made of, so that what it hides is never worked out. Three.js would go by material.
   // The bridge's pieces say how far off the nearest of them is: their middles say little, as they are large.
+  // Of those about as far off as each other, all of one material go together: to change from one to the next takes long.
   const nearOf = ({ object }: { object: THREE.Object3D }): number => object.userData.near ?? -1;
-  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || nearOf(a) - nearOf(b) || a.z - b.z || a.id - b.id);
+  const ringOf = (near: number) => (near < 0 ? 0 : near < metres(8) ? 1 : near < metres(28) ? 2 : 3);
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || ringOf(nearOf(a)) - ringOf(nearOf(b)) || a.material.id - b.material.id || nearOf(a) - nearOf(b) || a.z - b.z || a.id - b.id);
 
   const scene = new THREE.Scene();
   // Always there, or every shader would be built anew for the first mist: in the castle it is too far off to see.
@@ -153,12 +157,6 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   const rain = createRain(bridge.topAt);
   bridge.casters.visible = false;
   let isOnBridge = false;
-  renderer.shadowMap.render = (...all) => {
-    const thrower = isOnBridge ? bridge.casters : caster;
-    thrower.visible = true;
-    throwShadows(...all);
-    thrower.visible = false;
-  };
   const scenery = [...stones, ...maze.object.children as THREE.Mesh[]];
   const sight = createSight(scenery, sightData);
   const dome = createSkyDome();
@@ -172,6 +170,16 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   sun.shadow.autoUpdate = false;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.06;
+  // On the bridge they are thrown bit by bit, but not when the player has just come there.
+  const shadows = createShadows(renderer, sun, () => bridge.casters.children as THREE.Mesh[]);
+  let threwOnBridge = false;
+  renderer.shadowMap.render = (...all) => {
+    const thrower = isOnBridge ? bridge.casters : caster;
+    thrower.visible = true;
+    shadows(() => throwShadows(...all), renderer.shadowMap.needsUpdate && sun.shadow.needsUpdate, !isOnBridge || !threwOnBridge || !sun.shadow.map);
+    thrower.visible = false;
+    threwOnBridge = isOnBridge;
+  };
   const place = { x: 0, y: 0, z: -9 };
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
   const glows = createGlows(900);
@@ -231,6 +239,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   }
   const lamps = createLamps(sites, fires, glows);
   scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, sentries.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
+  // The scene stays where it is, and what is hidden does not matter.
+  scene.matrixAutoUpdate = false;
+  for (const one of [church.object, maze.object]) sleeps(one);
   const [heardRain, heardWind] = [sounds.goingOn('rain'), sounds.goingOn('wind')];
   const flicker = createFlicker(church.object);
 
@@ -430,6 +441,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   let wasNamed = false;
   const sharpness = createSharpness();
   const took: number[] = [];
+  /** Milliseconds that the processor itself was at work on each of these pictures: what else a picture took went on the graphics. */
+  const worked: number[] = [];
   function pause(isPaused: boolean) {
     if (isPaused && took.length) {
       const rate = took.length / took.reduce((sum, one) => sum + one, 0);
@@ -437,7 +450,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       pausedAt = (isOnBridge && !trip && nameOf({ seed: bridge.seed(), width: bridge.width(), far: START - place.z, x: place.x, up: place.y - bridge.baseAt(bridge.numberAt(place)), turn: Math.atan2(-ahead.x, -ahead.z) }, { rate, sharpness: sharpness.scale(), isJerky: Math.max(...took) > JERK * [...took].sort((a, b) => a - b)[took.length >> 1] })) || '';
       const [i, j] = [place.x, place.z].map((v) => Math.round(v / CELL));
       const where = isOnBridge ? `section ${bridge.numberAt(place)}, seed ${bridge.seed()}` : `${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j}`;
-      paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second${sharpness.scale() < 1 ? ` at ${Math.round(sharpness.scale() * 100)}% sharpness` : ''} (${where})`;
+      paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second${sharpness.scale() < 1 ? ` at ${Math.round(sharpness.scale() * 100)}% sharpness` : ''}, ${(worked.reduce((sum, one) => sum + one, 0) / Math.max(1, worked.length)).toFixed(1)} ms of processor (${where})`;
     }
     if (isPaused) menu.open(camera);
     else {
@@ -636,6 +649,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   bridge.object.visible = veil.visible = false;
 
   renderer.setAnimationLoop((now: number, picture?: XRFrame) => {
+    const began = performance.now();
     const frame = Math.min(Math.max(now / 1000 - before, 0), 0.1);
     if (!menu.isOpen() && now / 1000 > before) took.push(now / 1000 - before);
     // Of the last few seconds.
@@ -694,7 +708,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       }
       lamps.enter([...bridge.sites(), ...hunt.torches()], bridge.fires());
     }
-    scene.updateMatrixWorld();
+    // Where the eyes and the hands are. All the rest is asked for as it is drawn.
+    rig.updateMatrixWorld();
     glows.begin();
     sounds.listen(camera);
     camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
@@ -718,6 +733,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     if (!isOnBridge) flicker(seconds);
     if (isBy) lights.draw(seconds, camera);
     renderer.render(scene, camera);
+    if (!isPaused) worked.push(performance.now() - began);
+    if (worked.length > took.length) worked.splice(0, worked.length - took.length);
   });
 
   if (wanted.width) bridgeWidth = fitWidth(wanted.width);

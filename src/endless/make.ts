@@ -8,9 +8,10 @@ import { covers, isSloped, type Solid } from '../maze/solid';
 import { APART, MARGIN, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type PackedSpots, type Place, type Spot } from '../maze/walking';
 import { weld } from '../maze/weld';
 import { createRng } from '../rng';
+import { metres } from '../scale';
 import type { Flame } from './builder';
 import { buildSection, type Order } from './section';
-import { partOf, setWidth } from './layout';
+import { partOf, RISE, setWidth } from './layout';
 import { WORKS } from './settings';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
@@ -164,16 +165,50 @@ export function spotsAround(spots: readonly Spot[], more: readonly Solid[], soli
   return all;
 }
 
+/** Each piece that is drawn costs about as much as thousands of triangles do: so the little ones go together with others near them, up to so many triangles. */
+const TOGETHER = { most: 1800, little: 900, few: 400 };
+interface Piece { strip: string; name: string; shape: THREE.BufferGeometry; rooms?: number[] }
+function together(pieces: readonly Piece[]): Piece[] {
+  const sizeOf = ({ shape }: Piece) => shape.index!.count / 3;
+  const sortOf = ({ strip, name }: Piece) => `${['', 'small', 'room', 'in'].includes(strip) ? strip : 'fine'}|${name}`;
+  const sums = new Map<string, number>();
+  for (const one of pieces) sums.set(sortOf(one), (sums.get(sortOf(one)) ?? 0) + sizeOf(one));
+  const sorts = new Map<string, Piece[]>();
+  for (const one of pieces) {
+    // It is not worth it to leave out next to nothing from afar.
+    const isFew = !['', 'room', 'in'].includes(one.strip) && sums.get(sortOf(one))! < TOGETHER.few;
+    const own = isFew ? { ...one, strip: '' } : one;
+    sorts.set(sortOf(own), [...(sorts.get(sortOf(own)) ?? []), own]);
+  }
+  return [...sorts.values()].flatMap((all) => {
+    const little = all.filter((one) => sizeOf(one) < TOGETHER.little).map((one) => {
+      one.shape.computeBoundingBox();
+      const { min, max } = one.shape.boundingBox!;
+      return { one, row: Math.floor((min.z + max.z) / 2 / metres(30)), floor: Math.floor((min.y + max.y) / 2 / metres(RISE)), x: min.x + max.x };
+    }).sort((a, b) => a.row - b.row || a.floor - b.floor || a.x - b.x);
+    const lots: Piece[][] = [];
+    let many = Infinity;
+    for (const { one } of little) {
+      if (many + sizeOf(one) > TOGETHER.most) { lots.push([]); many = 0; }
+      lots[lots.length - 1].push(one);
+      many += sizeOf(one);
+    }
+    return [...all.filter((one) => sizeOf(one) >= TOGETHER.little), ...lots.map((lot) => (lot.length < 2 ? lot[0] : {
+      ...lot[0], shape: joined(lot.map(({ shape }) => shape)), rooms: lot.every(({ rooms }) => rooms) ? [...new Set(lot.flatMap(({ rooms }) => rooms!))] : undefined,
+    }))];
+  });
+}
+
 export function makeSection(order: Order, spans: Spans): Made {
   setWidth(order.bridge);
   const { long, castle, stretch, base } = partOf(order.seed, order.number);
   const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, nooks, groups } = buildSection(order, (name) => spans[name] ?? 1);
-  const lots = mason.shapes(LITTLE).map(([key, shape]) => {
-    const [strip, name, block] = key.split('|');
+  const pieces = mason.shapes(LITTLE).map(([key, shape]): Piece => { const [strip, name, block] = key.split('|'); return { strip, name, shape, rooms: groups.get(block) }; });
+  const lots = together(pieces).map(({ strip, name, shape, rooms }) => {
     if (strip === 'small') return { ...lotOf(name as MaterialName, shape), isSmall: true };
     // Walls and floors are seen through doors from afar, and carving is not.
-    if (strip === 'room') return { ...lotOf(name as MaterialName, shape), rooms: groups.get(block) };
-    return strip === 'in' ? { ...lotOf(name as MaterialName, shape), isIndoors: true, rooms: groups.get(block) } : lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
+    if (strip === 'room') return { ...lotOf(name as MaterialName, shape), rooms };
+    return strip === 'in' ? { ...lotOf(name as MaterialName, shape), isIndoors: true, rooms } : lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
   });
   if (flowers.length) lots.push(lotOf('Flowers', joined(flowers)));
   if (waters.length) lots.push(lotOf('Water', joined(waters)));

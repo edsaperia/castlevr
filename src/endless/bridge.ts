@@ -6,6 +6,7 @@ import type { Place } from '../maze/walking';
 import { setSnow, shaded, stoneMaterial } from '../maze/stone';
 import { cloudsBelow, glassMaterial, waterMaterial, type SkyUniforms } from '../maze/waters';
 import { flowerMaterial } from '../props/flowerMaterial';
+import { sleeps } from '../render/sleeps';
 import { createRng } from '../rng';
 import { metres } from '../scale';
 import { deriveSeed } from '../materials/noise';
@@ -22,7 +23,7 @@ import { boundsOf, castlePart, numberAt, partOf, setWidth, START, startOf, stret
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
 import { AHEAD, BEHIND, fitWidth } from './settings';
-import { createLooker } from './sights';
+import { createLooker, roomAt, type Sights } from './sights';
 import { createBridgeWorld, DEEP, widthOf } from './world';
 
 const NAMES: readonly MaterialName[] = ['Flagstone floor', 'Ashlar wall', 'Rubble wall', 'Carved stone', 'Meadow grass', 'Gravel', 'Box hedge', 'Rough timber', 'Wrought iron', 'Chequered tile floor', 'Roof slates', 'Gilding', 'Tapestry'];
@@ -54,7 +55,7 @@ const [looker, seer] = [new THREE.Vector3(), new THREE.Vector3()];
 /** What can be seen in a castle is asked again once the eyes have moved so far, in metres. */
 const LOOKS = 0.2;
 
-interface Shown { base: number; group: THREE.Group; pieces: { mesh: THREE.Mesh; box: THREE.Box3; within: number; isShell: boolean; rooms?: number[] }[]; /** Which rooms of a castle can be seen, and from where that was asked last. */ look?: ReturnType<typeof createLooker>; seen?: Uint8Array; seenFrom: THREE.Vector3; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
+interface Shown { sights?: Sights; /** Pictures since it last moved or had something new. */ still: number; base: number; group: THREE.Group; pieces: { mesh: THREE.Mesh; box: THREE.Box3; within: number; isShell: boolean; rooms?: number[] }[]; /** Which rooms of a castle can be seen, and from where that was asked last. */ look?: ReturnType<typeof createLooker>; seen?: Uint8Array; seenFrom: THREE.Vector3; shadow: THREE.Mesh; waiting: THREE.Mesh[]; fresh: THREE.Mesh[]; age: number; sites: LampSite[]; fires: FireSpot[] }
 
 export type Bridge = ReturnType<typeof createBridge>;
 
@@ -171,9 +172,10 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     shadow.position.set(0, metres(made.base), metres(startOf(seed, made.number)));
     const own = made.flames.map(({ x, y, z, size }) => ({ at: new THREE.Vector3(x, y + made.base, z + startOf(seed, made.number)).multiplyScalar(metres(1)), size }));
     shown.set(made.number, {
-      look: made.sights && createLooker(made.sights), seenFrom: new THREE.Vector3(Infinity, 0, 0), base: made.base, group, pieces, shadow, waiting, fresh: [], age: 0, fires: own,
+      sights: made.sights, still: 0, look: made.sights && createLooker(made.sights), seenFrom: new THREE.Vector3(Infinity, 0, 0), base: made.base, group, pieces, shadow, waiting, fresh: [], age: 0, fires: own,
       sites: own.map(({ at, size }) => ({ at: at.clone().setY(at.y + metres(0.15)), strength: 0.9 + size * 5, reach: REACH })),
     });
+    sleeps(group, () => (shown.get(made.number)?.still ?? 0) > 2);
     object.add(group);
     // It can be stood on a little later, for it is far off yet.
     readying.push({ number: made.number, work: bridge.adding(made) });
@@ -216,7 +218,14 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   const taken = new Set<string>();
   let lying: { key: string; piece: Piece }[] = [];
   let lyingFor = '';
+  /** Whether a place is in a room that the player cannot see into from where they are. */
+  function isShut({ x, y, z }: Place): boolean {
+    const number = numberAt(seed, z);
+    const one = shown.get(number);
+    return !!one?.sights && !!one.seen && !one.seen[roomAt(one.sights, x, y - one.base, z - startOf(seed, number))];
+  }
   const loot: Loot = {
+    isShut,
     get pieces() { return lying.filter(({ piece }) => bridge.world.isUpAt!(piece.at)).map(({ piece }) => piece); },
     found: () => taken.size,
     pass(seconds, player) {
@@ -238,6 +247,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
 
   bridge.world.tallest = ({ z }) => 1.4 + (0.3 * Math.max(0, START - z)) / 144;
   bridge.world.isUpAt = ({ z }) => (shown.get(numberAt(seed, z))?.age ?? 0) >= RISES.for;
+  bridge.world.isShut = isShut;
   let floorsFor = '';
   let floors: Place[] = [];
 
@@ -361,6 +371,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         return false;
       };
       for (const [number, one] of shown) {
+        one.still = one.waiting.length || one.fresh.length || one.age < RISES.for ? 0 : one.still + 1;
         for (const mesh of one.fresh) mesh.frustumCulled = true;
         one.fresh.length = 0;
         while (one.waiting.length && room > 0) {
