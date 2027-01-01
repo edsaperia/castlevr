@@ -129,6 +129,11 @@ export interface Foe {
   /** The spots that it walks between. */
   from: number;
   to: number;
+  /** How many bolts have hit it already, and the seconds that it still reels from the last. */
+  struck: number;
+  reels: number;
+  /** The machine that it came out of, if it did. */
+  made?: string;
   /** Seconds that it has been in pieces, and the way that the bolt went. */
   broken: number;
   blown: Place;
@@ -163,6 +168,13 @@ export const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(an
 const flat = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Half of what it takes up of the floor: its shoulders may reach over a little more. */
+/** How many bolts one can take, by how tall its kind is against the player: up to each of these one more. */
+const TAKES = [1.55, 2.15, 3, 4.5] as const;
+export const takesOf = ({ tall }: Pick<FoeKind, 'tall'>): number => 1 + TAKES.filter((most) => tall >= most).length;
+/** How much quicker than usual one is, so tall: the small ones hurry, and the giants take their time. */
+const briskOf = (height: number) => 1.5 * (1.75 / height) ** 0.6;
+/** Seconds that one stands still as a bolt hits it. */
+export const REELS = 0.6;
 export const halfOf = (foe: Pick<Foe, 'kind' | 'height'>, kinds: readonly FoeKind[]) => kinds[foe.kind].across * foe.height * 0.42;
 /** The least size of spot that it has room on. */
 export const sizeOf = (foe: Pick<Foe, 'kind' | 'height'>, kinds: readonly FoeKind[]): number => {
@@ -182,9 +194,11 @@ export const muzzleOf = (foe: Foe, kinds: readonly FoeKind[]): Place => {
 const LEFT_BEHIND = 18;
 /** Those from the castle behind come so many steps from the player, this often, and are given up at so many metres. */
 const HUNTS = { from: 14, to: 60, often: 0.35, far: 90 };
-/** How many bolts a machine that mechs come out of can take, how often one that comes in the castle comes out of one, and from how far, in steps. */
+/** How many bolts a machine that mechs come out of can take, and how many steps from the player it is as it makes one. */
 export const WORKS_TAKE = 3;
-const OUT_OF = { often: 0.65, from: 5, to: 70 };
+const OUT_OF = { from: 4, to: 130 };
+/** The seconds from one that a machine makes to its next, for a faction that is as quick as most, and how many of its own it has about at once: fewer or more for a faction that comes in small or great numbers. */
+const MAKES = { every: [2, 4], usual: 6, fewest: 2, most: 4 } as const;
 /** Up to this broad they have room on a balcony, from the middle to a side. */
 const BALCONY = 1.5;
 /** The giants in the halls of castles: of what size they are at least, and how near and far from the player they are put there. */
@@ -224,12 +238,14 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
   const known = new Map<number, Set<string>>();
   const hits = new Map<string, number>();
   /** The one that has just let one out, until that has been told. */
-  let madeBy: string | undefined;
+  const madeBy: string[] = [];
+  /** Seconds until each machine is done with its next. */
+  const due = new Map<string, number>();
   const worksOf = (castle: number) => [...(known.get(castle) ?? [])].filter((key) => (hits.get(key) ?? 0) < WORKS_TAKE).length;
   const guardsOf = (castle: number) => Math.max(0, (garrison.get(castle) ?? GARRISON.usual) - (felled.get(castle) ?? 0));
   const between = ([least, most]: readonly [number, number]) => least + rng() * (most - least);
   const nowhere = () => ({ x: 0, y: 0, z: 0 });
-  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, broken: 0, blown: nowhere(), below: 0, isPosted: false, isRear: false, isHunting: false, which: 0, rests: 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }));
+  const foes: Foe[] = kinds.map((_, kind) => ({ ways: USUAL_WAYS, volley: 0, side: 1, kind, state: 'none', at: nowhere(), turn: 0, height: 1, walked: 0, reload: 0, heat: 0, spun: -1, aim: 0, up: 0, line: 0, from: 0, to: 0, struck: 0, reels: 0, broken: 0, blown: nowhere(), below: 0, isPosted: false, isRear: false, isHunting: false, which: 0, rests: 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }));
   const shots: Shot[] = [];
   let next = FIRST;
   /** How far every spot is from the player, for each size of mech: worked out again as they move on, one size at a time. */
@@ -268,19 +284,18 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     if (flat(at, eye) > 45) return [0.5, 0.95].some((part) => world.canSee(eye, { x: at.x, y: at.y + part * height, z: at.z }));
     return [0.1, 0.5, 0.95].some((part) => [-half, 0, half].some((x) => [-half, half].some((z) => world.canSee(eye, { x: at.x + x, y: at.y + part * height, z: at.z + z }))));
   }
-  const isTaken = (at: Place, half: number, but?: Foe) => foes.some((other) => other !== but && other.state === 'walking' && Math.abs(other.at.y - at.y) < 4
+  /** Nobody goes where another is, nor on to what is still rising. */
+  const isTaken = (at: Place, half: number, but?: Foe) => !(world.isUpAt?.(at) ?? true) || foes.some((other) => other !== but && other.state === 'walking' && Math.abs(other.at.y - at.y) < 4
     && Math.min(flat(other.at, at), flat(world.spots[other.to], at)) < half + halfOf(other, kinds) + 0.2);
 
-  function come(player: Player) {
-    // It looks again soon, if there is nowhere this time.
-    next = world.defence ? 0.4 : 0.3;
+  /** One more mech: what there is to choose from, and how it is put somewhere. Nothing if all of them are about. */
+  function another(player: Player) {
     const { eye } = player;
     const absent = foes.filter(({ state }) => state === 'none');
     const tallest = world.tallest?.(eye) ?? Infinity;
     const free = absent.filter(({ kind }) => kinds[kind].tall <= tallest).sort((a, b) => kinds[a.kind].tall - kinds[b.kind].tall);
-    if (!free.length) return;
-    const which = rng() < 0.5 ? 0 : 1;
-    const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+    if (!free.length) return undefined;
+    const which: 0 | 1 = rng() < 0.5 ? 0 : 1;
     /** One of those that a faction likes to send, and what room it needs. */
     const oneOf = (ways: Ways) => {
       // A faction with a gun of its own seldom sends a mech that has another.
@@ -295,11 +310,53 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     const place = ({ foe, height }: { foe: Foe; height: number }, spot: number, more: Partial<Foe> = {}) => {
       const at = world.spots[spot];
       const turn = Math.atan2(at.x - eye.x, at.z - eye.z);
-      const own = waysOf(at, which);
+      const side = more.which ?? which;
+      const own = waysOf(at, side);
       const below = more.below ?? 0;
-      Object.assign(foe, { ways: own, which, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', isPosted: false, isRear: false, isHunting: false, castle: undefined, hall: undefined, below, at: { x: at.x, y: at.y - below, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn, rests: own.dashes ? between(own.dashes.every) : 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }, more);
-      next = between(own.next) * (more.castle === undefined ? 1 : 0.4);
+      Object.assign(foe, { ways: own, which: side, struck: 0, reels: 0, made: undefined, volley: 0, side: rng() < 0.5 ? 1 : -1, state: 'walking', isPosted: false, isRear: false, isHunting: false, castle: undefined, hall: undefined, below, at: { x: at.x, y: at.y - below, z: at.z }, from: spot, to: spot, height, walked: 0, reload: between(own.reload), heat: 0, spun: -1, aim: turn, up: 0, broken: 0, turn, rests: own.dashes ? between(own.dashes.every) : 0, dash: 0, hop: 0, sees: false, canShoot: false, looksIn: 0 }, more);
+      return own;
     };
+    return { free, which, oneOf, place };
+  }
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+
+  /** Each machine of the castle that the player is in makes one after another, for as long as it works and fewer of its own than it likes are about. */
+  function makeMore(seconds: number, player: Player) {
+    const defence = world.works && world.defence?.(player.eye);
+    if (!defence?.isInside || !steps.length) return;
+    for (const { key, castle, mouth, most, which } of world.works!()) {
+      if (castle !== defence.castle || (hits.get(key) ?? 0) >= WORKS_TAKE || most < 0) continue;
+      const left = (due.get(key) ?? between(MAKES.every) / 2) - seconds;
+      due.set(key, left);
+      if (left > 0) continue;
+      // It looks again soon, if it cannot be now.
+      due.set(key, 0.5);
+      const ways = waysOf(world.spots[mouth], which);
+      const many = within(Math.round(ways.most), MAKES.fewest, MAKES.most);
+      const far = steps[0][mouth];
+      if (foes.filter(({ state, made }) => state === 'walking' && made === key).length >= many || far < OUT_OF.from || far > OUT_OF.to || isTaken(world.spots[mouth], 1.2)) continue;
+      const more = another(player);
+      if (!more) return;
+      // Each lets out only such as find their way out from there.
+      for (let tries = 0; tries < 12; tries++) {
+        const body = more.oneOf(ways);
+        if (body.size > most || steps[body.size][mouth] < 0) continue;
+        more.place(body, mouth, { which, made: key });
+        madeBy.push(key);
+        due.set(key, between(MAKES.every) * within((ways.next[0] + ways.next[1]) / 2 / MAKES.usual, 0.6, 1.4));
+        break;
+      }
+    }
+  }
+
+  function come(player: Player) {
+    // It looks again soon, if there is nowhere this time.
+    next = world.defence ? 0.4 : 0.3;
+    const { eye } = player;
+    const more = another(player);
+    if (!more) return;
+    const { free, which, oneOf } = more;
+    const place = (...of: Parameters<typeof more.place>) => { next = between(more.place(...of).next) * (of[2]?.castle === undefined ? 1 : 0.4); };
     const defence = world.defence?.(eye);
     // A giant waits in one of the halls of a castle, the largest that has come yet and that finds room in one. It is there before the player is.
     for (const { castle, halls, isInside } of defence?.holds ?? []) {
@@ -348,28 +405,11 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     const isWorking = defence !== undefined && (!known.get(defence.castle)?.size || worksOf(defence.castle) > 0);
     const home = defence?.gates.length ? world.spots[defence.gates[0]] : eye;
     const ways = waysOf(home, which);
+    // Inside they come out of the machines alone, if it has any.
+    if (defence?.isInside && worksOf(defence.castle) > 0) return;
     if (foes.filter(({ state, castle, hall }) => state !== 'none' && castle === undefined && hall === undefined).length >= ways.most + (defence?.isInside ? WITHIN.more : 0)) return;
     const body = oneOf(ways);
     const { height, half, size } = body;
-    if (defence?.isInside && isWorking && rng() < OUT_OF.often) {
-      const those = (world.works?.() ?? []).filter(({ key, castle, mouth, most }) => {
-        if (castle !== defence.castle || (hits.get(key) ?? 0) >= WORKS_TAKE || most < 0) return false;
-        const far = steps[0][mouth];
-        return far >= OUT_OF.from && far <= OUT_OF.to && !isTaken(world.spots[mouth], 1.2);
-      });
-      if (those.length) {
-        const { mouth, key, most } = pick(those);
-        // Each lets out only such as find their way out from there.
-        const fits = (one: typeof body) => one.size <= most && steps[one.size][mouth] >= 0;
-        let small = body;
-        for (let tries = 0; tries < 12 && !fits(small); tries++) small = oneOf(ways);
-        if (!fits(small)) return;
-        place(small, mouth);
-        next *= WITHIN.sooner;
-        madeBy = key;
-        return;
-      }
-    }
     if (defence && !defence.isInside && worksOf(defence.castle) > 0 && rng() < HUNTS.often) {
       for (let tries = 0; tries < 40; tries++) {
         const spot = Math.floor(rng() * world.spots.length);
@@ -446,6 +486,10 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       foe.state = 'none';
       return;
     }
+    if (foe.reels > 0) {
+      foe.reels = Math.max(0, foe.reels - seconds);
+      return;
+    }
     const away = flat(foe.at, eye);
     foe.looksIn -= seconds;
     if (foe.looksIn <= 0) {
@@ -486,14 +530,14 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     // It keeps its face to whoever it sees, and walks backwards or sideways if it must.
     const wanted = sees || left < 0.01 ? Math.atan2(foe.at.x - eye.x, foe.at.z - eye.z) : ahead;
     const isGunner = kinds[foe.kind].gun === 'minigun';
-    const most = (isGunner && foe.spun >= 0 ? GUN_TURNS : TURNS) * seconds;
+    const most = (isGunner && foe.spun >= 0 ? GUN_TURNS : TURNS * Math.max(1, briskOf(foe.height))) * seconds;
     const gap = turned(wanted - foe.turn);
     foe.turn = turned(foe.turn + within(gap, -most, most));
     if (left > 0.01) {
       isBacking = Math.abs(turned(ahead - foe.turn)) > Math.PI / 2;
       // Out of sight it turns first, and does not slide along.
       if (sees || Math.abs(gap) < 0.7) {
-        const far = Math.min(left, pace * Math.sqrt(foe.height / 1.75) * (foe.dash > 0 ? DASHES : isFiring ? 0.35 : world.defence && away > reach ? foe.ways.hurries : 1) * seconds);
+        const far = Math.min(left, pace * briskOf(foe.height) * (foe.dash > 0 ? DASHES : isFiring ? 0.35 : world.defence && away > reach ? foe.ways.hurries : 1) * seconds);
         const part = far / left;
         foe.at = { x: foe.at.x + (goal.x - foe.at.x) * part, y: foe.at.y + (goal.y - foe.at.y) * part, z: foe.at.z + (goal.z - foe.at.z) * part };
         const before = Math.floor(foe.walked / strideOf(foe));
@@ -643,6 +687,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       lookRound(seconds, player);
       next -= seconds;
       if (next <= 0) come(player);
+      makeMore(seconds, player);
       for (const foe of foes) {
         if (foe.state === 'walking') walk(foe, player, seconds, tell);
         else if (foe.state === 'broken' && (foe.broken += seconds) > FALLS_APART) foe.state = 'none';
@@ -660,6 +705,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       slain.clear();
       known.clear();
       hits.clear();
+      due.clear();
       this.clear();
       steps.length = 0;
       sinceLooked = Infinity;
@@ -699,7 +745,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     worksOf,
     leftOf: (key: string) => 1 - Math.min(1, (hits.get(key) ?? 0) / WORKS_TAKE),
     /** Which machine has let a mech out since this was last asked. */
-    takeMade() { const key = madeBy; madeBy = undefined; return key; },
+    takeMade: () => madeBy.shift(),
     /** The first machine that still works and that a bolt would hit, and how far along it. */
     worksHitBy(from: Place, way: Place): { works: Works; far: number } | undefined {
       let best: { works: Works; far: number } | undefined;
@@ -722,6 +768,12 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       known.get(castle)!.add(key);
       hits.set(key, (hits.get(key) ?? 0) + 1);
       return hits.get(key) === WORKS_TAKE;
+    },
+    /** A bolt hits one that walks. Whether that was the last that it could take: then it is to be broken up. What it was about to shoot it does not. */
+    hit(foe: Foe): boolean {
+      foe.struck++;
+      Object.assign(foe, { reels: REELS, heat: 0, volley: 0, spun: -1, reload: Math.max(foe.reload, 1) });
+      return foe.struck >= takesOf(kinds[foe.kind]);
     },
     breakUp(foe: Foe, blown: Place) {
       if (foe.hall !== undefined) slain.add(foe.hall);

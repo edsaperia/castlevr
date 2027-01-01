@@ -1,6 +1,7 @@
-// Where clouds gather: low, over places that can be walked to, and most of all where the player has not taken any yet. In metres.
+// Where clouds gather: under the ceilings of rooms and high up in the open sky, over places that can be walked to, and most of all where the player has not taken any yet. In metres.
 import type { Place } from '../maze/walking';
 import type { Rng } from '../rng';
+import { isApart, sizeAt, type Gap } from './clouds';
 
 /** An area is as wide as a cell of the labyrinth, and as high as two storeys. */
 const AREA = 12;
@@ -14,11 +15,12 @@ const NEAREST = 3;
 const FARTHEST = 28;
 const LOST = 36;
 const STOREYS = 9;
-/** The middle of one is this high over the floor below it: from just over the player's head. */
-const HEIGHTS = [2.7, 4.3] as const;
-/** How much clear air one needs round it, and how far apart they keep. */
-const ROOM = 0.8;
-const APART = 3;
+/** The same for those up in the sky, which are seen from further off: how high they are over the floor, how far from the player they gather and are kept, and how far behind whoever only goes ahead. */
+const SKY = { from: 14, to: 34, nearest: 8, farthest: 75, lost: 95, behind: 30 };
+/** Under a ceiling one is as near to it as this leaves room for: so much of its own size, and some metres. No lower than the last over the floor. */
+const CEILING = { share: 0.62, more: 0.25, least: 2.3 };
+/** Where there is little room it may be as much smaller as this. */
+const SMALLER = [1, 0.8, 0.62] as const;
 const TRIES = 40;
 
 const flat = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -32,28 +34,47 @@ export function createHaunts(rng: Rng, floors: readonly Place[] | (() => readonl
   const spent = new Map<string, { left: number; wait: number }>();
   const areaOf = ({ x, y, z }: Place) => `${Math.round(x / AREA)} ${Math.floor((y + 0.5) / AREA)} ${Math.round(z / AREA)}`;
   const leftIn = (at: Place) => spent.get(areaOf(at))?.left ?? FRESH;
+  /** How high the ceiling is over a floor, or `Infinity` under the open sky. */
+  function ceilingOver({ x, y, z }: Place): number {
+    for (let high = 2.1; high < SKY.to + 8; high += 0.3) if (isBlocked(x, y + high, z, 0.01)) return high;
+    return Infinity;
+  }
+  const isClear = ({ x, y, z, size }: Gap) => !isBlocked(x, y, z, 0.3) && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => [0.45, 0.85].every((out) => !isBlocked(x + Math.cos((k * Math.PI) / 4) * size * out, y, z + Math.sin((k * Math.PI) / 4) * size * out, 0.05)));
   return {
     leftIn,
+    isClear,
     /** A place for another, `clouds` being where the others are, or none. */
-    placeOne(player: Place, clouds: readonly Place[]): Place | undefined {
+    placeOne(player: Place, clouds: readonly Gap[]): Gap | undefined {
       const all = floorsNow();
       if (!all.length) return undefined;
       for (let tries = 0; tries < TRIES; tries++) {
         const floor = all[Math.floor(rng() * all.length)];
         const far = flat(floor, player);
         if (isOneWay && floor.z > player.z - ahead) continue;
-        if (far < NEAREST || far > FARTHEST || Math.abs(floor.y + 1.6 - player.y) > STOREYS) continue;
+        if (far < NEAREST || far > SKY.farthest || Math.abs(floor.y + 1.6 - player.y) > (far > FARTHEST ? 2 : 1) * STOREYS) continue;
         // More of them near by than far off, though there is more floor far off.
-        if (rng() > NEAREST * 2.5 / far) continue;
-        const at = { x: floor.x, y: floor.y + HEIGHTS[0] + rng() * (HEIGHTS[1] - HEIGHTS[0]), z: floor.z };
-        const area = areaOf(at);
-        if (clouds.filter((other) => areaOf(other) === area).length >= leftIn(at)) continue;
-        if (clouds.some((other) => Math.hypot(flat(other, at), other.y - at.y) < APART) || isBlocked(at.x, at.y, at.z, ROOM)) continue;
-        return at;
+        if (rng() > (far > FARTHEST ? SKY.nearest : NEAREST) * 2.5 / far) continue;
+        const ceiling = ceilingOver(floor);
+        const isOpen = ceiling === Infinity;
+        if (isOpen ? far < SKY.nearest : far > FARTHEST) continue;
+        const sky = SKY.from + rng() * (SKY.to - SKY.from);
+        for (const smaller of SMALLER) {
+          let high = sky;
+          // It is as large as it is high up, and as high as its size lets it: a few rounds settle that.
+          if (!isOpen) for (let k = 0; k < 4; k++) high = ceiling - CEILING.more - CEILING.share * smaller * sizeAt(high);
+          const at = { x: floor.x, y: floor.y + high, z: floor.z, size: smaller * sizeAt(high) };
+          if (high < CEILING.least) continue;
+          const area = areaOf(at);
+          if (clouds.filter((other) => areaOf(other) === area).length >= leftIn(at)) break;
+          if (isApart(at, clouds) && isClear(at)) return at;
+        }
       }
       return undefined;
     },
-    isLost: (at: Place, player: Place) => flat(at, player) > LOST || Math.abs(at.y - player.y) > STOREYS + 6,
+    isLost({ at, size }: { at: Place; size: number }, player: Place) {
+      if (size < sizeAt(SKY.from)) return flat(at, player) > LOST || Math.abs(at.y - player.y) > STOREYS + 6;
+      return flat(at, player) > SKY.lost || at.y < player.y - STOREYS || (isOneWay && at.z > player.z + SKY.behind);
+    },
     /** One is taken from here. */
     take(at: Place) {
       spent.set(areaOf(at), { left: Math.max(0, leftIn(at) - 1), wait: COMES_BACK });

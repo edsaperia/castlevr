@@ -43,16 +43,18 @@ function materialOf(paint: THREE.Texture): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
   const sky = { value: 0.3 };
   const worn = { value: paint };
-  Object.assign(material.userData, { sky, worn, own: paint });
+  const burnt = { value: 0 };
+  Object.assign(material.userData, { sky, worn, burnt, own: paint });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paint = worn;
+    shader.uniforms.burnt = burnt;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 tone;\nattribute float sort;\nattribute vec2 laid;\nvarying vec3 vTone;\nvarying float vSort;\nvarying vec2 vLaid;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTone = tone * tone;\nvSort = sort;\nvLaid = laid;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D paint;\nvarying vec3 vTone;\nvarying float vSort;\nvarying vec2 vLaid;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D paint;\nuniform float burnt;\nvarying vec3 vTone;\nvarying float vSort;\nvarying vec2 vLaid;')
       // A sort of 1 is a light, and of 2 has the pattern on it. All of it shows a little in the dark, most from above.
-      .replace('#include <color_fragment>', 'vec3 laidOn = texture2D(paint, vLaid).rgb;\nbool isLight = vSort > 0.5 && vSort < 1.5;\ndiffuseColor.rgb = isLight ? vec3(0.0) : vSort > 1.5 ? vTone * laidOn : vTone;')
+      .replace('#include <color_fragment>', 'vec3 laidOn = texture2D(paint, vLaid).rgb;\nbool isLight = vSort > 0.5 && vSort < 1.5;\ndiffuseColor.rgb = isLight ? vec3(0.0) : vSort > 1.5 ? vTone * laidOn : vTone;\n// Scorched in patches, more of them with each hit.\nfloat patches = 0.5 + 0.25 * (sin(vLaid.x * 9.0 + 2.0 * sin(vLaid.y * 5.0)) + sin(vLaid.y * 11.0 + 2.0 * sin(vLaid.x * 7.0)));\ndiffuseColor.rgb *= 1.0 - 0.85 * smoothstep(1.0 - burnt - 0.15, 1.0 - burnt + 0.15, patches) * step(0.01, burnt);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = isLight ? vTone * 4.0 : diffuseColor.rgb * (0.05 + 0.13 * (0.5 + 0.5 * dot(normalize(vNormal), normalize(viewMatrix[1].xyz))));');
   };
   material.customProgramCacheKey = () => 'mech';
@@ -100,8 +102,8 @@ export async function loadMechs(): Promise<MechModel[]> {
 
     return { baked, geometry };
   });
-  // Two of each of the small ones, for the factions that come in numbers.
-  return [...models, ...models.filter(({ baked }) => baked.tall < SMALL)].map(({ baked, geometry }) => {
+  // Three of each of the small ones, for the factories to have enough of them.
+  return [...models, ...models.filter(({ baked }) => baked.tall < SMALL), ...models.filter(({ baked }) => baked.tall < SMALL)].map(({ baked, geometry }) => {
     const mesh = new THREE.SkinnedMesh(geometry, materialOf(paintOf(pattern, baked.pattern, baked.paints)));
     mesh.name = baked.name;
     mesh.frustumCulled = false;

@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { COSTS, createChamber, TOGETHER, type Came, type SentryKind } from './chamber';
 import { aimOf } from './desk';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createRng } from '../rng';
+import { createRng, type Rng } from '../rng';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { createArcs } from './arcs';
-import { CLOUD_RADIUS, createClouds, type Cloud, type Spot } from './clouds';
+import { createClouds, sizeAt, type Cloud, type Gap, type Spot } from './clouds';
 import type { Glows } from './glows';
 import { createShard, TIP, type Shard } from './shards';
 import type { SentriesShown } from './sentriesShown';
@@ -34,16 +34,35 @@ const POURS = 10;
 const ARCS = { left: [0, 4], right: [4, 8], shot: [8, 10], struck: [10, 16], teased: [16, 26], pouring: [26, 26 + POURS * 3], held: [26 + POURS * 3, 26 + POURS * 3 + MOST_BOLTS] } as const;
 const MOST_ARCS = ARCS.held[1];
 
-/** A clump of balls whose edges fade, so that together they look soft. */
-function cloudGeometry(): THREE.BufferGeometry {
-  const rng = createRng(5);
-  const r = metres(CLOUD_RADIUS);
-  return mergeGeometries(Array.from({ length: 11 }, (_, i) => {
-    const size = r * (0.36 + 0.26 * rng());
-    const round = (i / 11) * Math.PI * 2;
-    const out = i < 3 ? 0.2 : 0.75;
-    return new THREE.IcosahedronGeometry(size, 2).translate(Math.cos(round) * r * out, (rng() - 0.35) * r * 0.5, Math.sin(round) * r * out * 0.75);
-  }));
+/** How many shapes of clouds there are, from the plainest to those with the most to them: the larger a cloud, the later in the row its own is. */
+const SHAPES = 15;
+/** How many of these may do for any one size. */
+const ALIKE = 6;
+/**
+ * A clump of balls whose edges fade, so that together they look soft. It is one heap after another along a line that bends, each highest in
+ * its middle, and all of them flat below. It is a unit long from its middle to an end. `grand` goes from 0 to 1.
+ */
+function cloudGeometry(rng: Rng, grand: number): THREE.BufferGeometry {
+  const between = (least: number, most: number) => least + rng() * (most - least);
+  const [heaps, broad, tall, bend] = [1 + Math.floor(between(0.3, 1.6) + 2.4 * grand), between(0.3, 0.85), between(0.35, 0.75), between(-0.5, 0.5)];
+  const balls: { x: number; y: number; z: number; r: number }[] = [];
+  for (let h = 0; h < heaps; h++) {
+    const along = heaps > 1 ? (h / (heaps - 1)) * 2 - 1 : 0;
+    const big = between(0.55, 1) * (1 - 0.3 * Math.abs(along));
+    const many = 4 + Math.floor(between(0, 3) + 2 * grand);
+    for (let k = 0; k < many; k++) {
+      const [round, out] = [k * 2.4 + between(0, 0.9), big * (k ? between(0.35, 0.8) : 0)];
+      const r = big * between(0.34, 0.52) * (k ? 1 : 1.25);
+      balls.push({
+        x: along * 0.36 * heaps + Math.cos(round) * out * 0.9, z: bend * (along * along - 0.5) + Math.sin(round) * out * broad,
+        // On one level below, and heaped up in the middle.
+        y: r * 0.55 + tall * Math.max(0, big - out) * between(0.3, 0.9), r,
+      });
+    }
+  }
+  const [long, high] = [Math.max(...balls.map(({ x, z, r }) => Math.hypot(x, z) + r)), Math.max(...balls.map(({ y, r }) => y + r))];
+  const s = metres(1) / long;
+  return mergeGeometries(balls.map(({ x, y, z, r }) => new THREE.IcosahedronGeometry(r * s, 2).translate(x * s, (y - high / 2) * s, z * s)));
 }
 
 const cloudMaterial = () => new THREE.ShaderMaterial({
@@ -77,6 +96,8 @@ interface Hand {
   shard: Shard;
   side: XRHandedness;
   gamepad?: Gamepad;
+  /** Whether its trigger has been held since it drew on a cloud: then it draws on each that it comes to point at. */
+  isSweeping?: boolean;
 }
 
 export interface Storm {
@@ -86,8 +107,8 @@ export interface Storm {
   /** Moves everything on. `daylight` is how bright it is in here, from 0 to 1, and `unit` how long Three.js takes a grid unit to be. */
   draw(seconds: number, daylight: number, unit: number): void;
   clouds: readonly Cloud[];
-  /** Puts a cloud somewhere, in metres. */
-  put(at: Spot): void;
+  /** Puts a cloud somewhere, or right beside it, so high over the floor. In metres. */
+  put(at: Spot, high: number): void;
   /** Sends all clouds away. */
   clear(): void;
   /** While it is still, the hands do nothing to it. */
@@ -104,11 +125,13 @@ export interface Storm {
 
 export interface StormParts {
   /** Thinks of a place for a cloud. */
-  placeOne: (others: readonly Spot[]) => Spot | undefined;
+  placeOne: (others: readonly Gap[]) => Gap | undefined;
+  /** Whether there is room for one here. */
+  isClear(at: Gap): boolean;
   /** Hears where a cloud is taken from. */
   taken(at: Spot): void;
-  /** Whether a cloud here is too far off to be of use, in metres. */
-  isLost(at: Spot): boolean;
+  /** Whether a cloud is too far off to be of use. */
+  isLost(cloud: Cloud): boolean;
   /** Whether a hand can see a cloud there, and what a bolt would strike, in metres. */
   canSee(from: Spot, to: Spot): boolean;
   strikes(from: Spot, way: Spot): { far: number; facing: Spot } | undefined;
@@ -124,13 +147,16 @@ export interface StormParts {
   tooFew(): void;
 }
 
-export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
+export function createStorm({ placeOne, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
   const object = new THREE.Group();
   const sky = createClouds(Math.random, placeOne);
-  const geometry = cloudGeometry();
+  const own = createRng(5);
+  const shapes = Array.from({ length: SHAPES }, (_, k) => cloudGeometry(own, k / (SHAPES - 1)));
+  /** Its shape is one of those for about its size. */
+  const shapeOf = ({ size, shape }: Cloud) => shapes[Math.min(SHAPES - 1, Math.floor(Math.min(1, size / 7) * (SHAPES - ALIKE) + shape * ALIKE))];
   // All are in the picture from the start, though too small to see, so that no shader is built as the first one comes.
   const meshes = sky.clouds.map((_, i) => {
-    const mesh = new THREE.Mesh(geometry, cloudMaterial());
+    const mesh = new THREE.Mesh(shapes[i % SHAPES], cloudMaterial());
     // One is always drawn, though too small to see, for its shader to be there; the others only where they are looked at.
     mesh.frustumCulled = i > 0;
     mesh.renderOrder = 4;
@@ -190,7 +216,10 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     if (came) return happens(came, hand);
     const cloud = pointedAt(hand);
     if (!cloud) fire(hand);
-    else absorb(hand, cloud);
+    else {
+      hand.isSweeping = true;
+      absorb(hand, cloud);
+    }
   }
   const chamber = createChamber();
   const isThere = ({ gamepad, pointer }: Hand) => gamepad !== undefined && pointer.visible;
@@ -246,6 +275,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     for (const hand of hands) buzz(hand, 0.6, 80);
   }
   function release(hand: Hand) {
+    hand.isSweeping = false;
     const kind = chamber.kind();
     const came = chamber.release(hands.indexOf(hand), apartNow());
     if (came === 'thrown' && kind) letGo(kind);
@@ -318,14 +348,14 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     const middle = meshes[sky.clouds.indexOf(cloud)].position.set(cloud.at.x, cloud.at.y, cloud.at.z).multiplyScalar(metres(1));
     const first = ARCS.pouring[0] + poured.slot * 3;
     each([first, first + 3], (a, k) => {
-      from.copy(middle).addScaledVector(wander[a], metres(CLOUD_RADIUS * 0.5));
-      arcs.draw(a, from, palm, { stray: metres(k ? 0.45 : 0.22), bright: bright * (k ? 0.6 : 1), start: k ? 0.8 : 1.5, end: k ? 0.12 : 0.25 }, isLast ? 0.5 : 0);
+      from.copy(middle).addScaledVector(wander[a], metres(cloud.size * 0.5));
+      arcs.draw(a, from, palm, { stray: Math.min(metres(4), Math.max(metres(0.22), from.distanceTo(palm) * 0.06)) * (k ? 2 : 1), bright: bright * (k ? 0.6 : 1), start: (k ? 0.8 : 1.5) * Math.sqrt(cloud.size), end: k ? 0.12 : 0.25 }, isLast ? 0.5 : 0);
     });
     each(hand === hands[0] ? ARCS.left : ARCS.right, (a, k) => {
       end.copy(palm).addScaledVector(wander[a], metres(0.07 + 0.04 * k));
       arcs.draw(a, palm, end, { stray: metres(0.02), bright: bright * 0.8, start: 0.12, end: 0.05 });
     });
-    glows.add(middle, metres(CLOUD_RADIUS * 1.7), BLOOM, 0.9 * bright);
+    glows.add(middle, metres(cloud.size * 1.7), BLOOM, 0.9 * bright);
     glows.add(palm, metres(0.2), BLOOM, (0.8 * bright) / pours.length);
     return bright;
   }
@@ -334,13 +364,13 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     const middle = meshes[sky.clouds.indexOf(cloud)].position;
     const own = [ARCS.teased[0] + nth * 5, ARCS.teased[0] + nth * 5 + 5] as const;
     each(own, (a, k) => {
-      from.copy(middle).addScaledVector(wander[a], metres(CLOUD_RADIUS * 0.45));
+      from.copy(middle).addScaledVector(wander[a], metres(cloud.size * 0.45));
       // From inside it, out and round to beside where it left.
-      end.copy(wander[own[0] + ((k + 1) % 5)]).multiplyScalar(0.5).add(wander[a]).normalize().multiplyScalar(metres(CLOUD_RADIUS * 1.35)).add(middle);
-      arcs.draw(a, from, end, { stray: metres(0.28), bright: 0.9, start: 0.8, end: 0.15 });
+      end.copy(wander[own[0] + ((k + 1) % 5)]).multiplyScalar(0.5).add(wander[a]).normalize().multiplyScalar(metres(cloud.size * 1.35)).add(middle);
+      arcs.draw(a, from, end, { stray: metres(0.28 * cloud.size), bright: 0.9, start: 0.8 * Math.sqrt(cloud.size), end: 0.15 * Math.sqrt(cloud.size) });
     });
-    glows.add(middle, metres(CLOUD_RADIUS * 2.6), BLOOM, 0.75);
-    glows.add(middle, metres(CLOUD_RADIUS * 1.2), BLOOM, 0.8);
+    glows.add(middle, metres(cloud.size * 2.6), BLOOM, 0.75);
+    glows.add(middle, metres(cloud.size * 1.2), BLOOM, 0.8);
   }
   /** How much of each bolt that is held is seen, from 0 to 1, and how far they have all gone round. */
   const seen = Array.from({ length: MOST_BOLTS }, () => 0);
@@ -402,7 +432,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
     object,
     clouds: sky.clouds,
     power: powerNow,
-    put: sky.put,
+    put: (at, high) => sky.put({ ...at, size: sizeAt(high) }, isClear),
     clear() {
       sky.clear();
       dropIt();
@@ -428,7 +458,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
         hand.gamepad = data.gamepad;
         hand.side = data.handedness;
       });
-      events.addEventListener('disconnected', () => { hand.gamepad = undefined; });
+      events.addEventListener('disconnected', () => { hand.gamepad = undefined; hand.isSweeping = false; });
       events.addEventListener('selectstart', () => pull(hand));
       events.addEventListener('selectend', () => release(hand));
     },
@@ -453,7 +483,7 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
         if (9 * bright <= far) continue;
         [near, far] = [2.5 * bright, 9 * bright];
         nearLamp.position.copy(palm).y += metres(0.4);
-        farLamp.position.copy(meshes[sky.clouds.indexOf(pour.cloud)].position).y -= metres(CLOUD_RADIUS);
+        farLamp.position.copy(meshes[sky.clouds.indexOf(pour.cloud)].position).y -= metres(pour.cloud.size);
       }
       pours = pours.filter(({ cloud }) => cloud.state === 'draining');
       if (shot) {
@@ -483,7 +513,8 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
         const isHeld = !isStill && isThere(hand);
         const isPouring = pours.some((pour) => pour.hand === hand);
         const cloud = isHeld && !isBusy ? pointedAt(hand) : undefined;
-        if (cloud && !aimed.has(cloud)) {
+        if (cloud && hand.isSweeping && pours.length < POURS) absorb(hand, cloud);
+        else if (cloud && !aimed.has(cloud)) {
           if (!teased.has(cloud)) buzz(hand, 0.35, 60);
           tease(cloud, aimed.size);
           aimed.add(cloud);
@@ -502,9 +533,11 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
         const { uniforms } = mesh.material;
         const wanted = cloud.state === 'draining' ? 2 : aimed.has(cloud) ? 2.2 : 0;
         lit[i] += (wanted - lit[i]) * Math.min(1, seconds * 7);
-        mesh.position.set(cloud.at.x, cloud.at.y + 0.12 * Math.sin(now * 0.7 + i * 2), cloud.at.z).multiplyScalar(metres(1));
+        // As one comes it takes another shape, and lies another way round.
+        if (cloud.state !== 'gone' && mesh.geometry !== shapeOf(cloud)) { mesh.geometry = shapeOf(cloud); mesh.rotation.y = cloud.shape * 40; }
+        mesh.position.set(cloud.at.x, cloud.at.y + 0.12 * cloud.size * Math.sin(now * 0.7 + i * 2), cloud.at.z).multiplyScalar(metres(1));
         mesh.visible = i === 0 || cloud.state !== 'gone';
-        mesh.scale.setScalar(cloud.state === 'gone' ? 1e-4 : (0.5 + 0.5 * cloud.there) * (1 - 0.35 * cloud.drained) * (1 + 1.4 * Math.sqrt(cloud.puffed)));
+        mesh.scale.setScalar(cloud.state === 'gone' ? 1e-4 : cloud.size * (0.5 + 0.5 * cloud.there) * (1 - 0.35 * cloud.drained) * (1 + 1.4 * Math.sqrt(cloud.puffed)));
         uniforms.there.value = cloud.state === 'gone' ? 0 : Math.max(cloud.there, 0) * (1 - cloud.puffed) ** 1.5;
         uniforms.lit.value = lit[i];
         uniforms.daylight.value = 0.12 + 0.6 * daylight;

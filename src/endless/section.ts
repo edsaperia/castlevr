@@ -51,6 +51,7 @@ export interface Section {
   low: number;
   lookouts: Lookout[];
   sights?: Sights;
+  nooks: { x: number; y: number; z: number }[];
   groups: ReadonlyMap<string, number[]>;
 }
 
@@ -530,5 +531,5 @@ export function buildSection({ seed, number, width, bridge, before, after }: Ord
     for (const side of [-1, 1]) b.parapet(side * (other / 2), z, side * half, z, y);
   }
   if (number === 0) b.wall(0, -0.6, true, width, 0, 9, 1.2, []);
-  return { solids: b.solids, flames: b.flames, mason: b.mason, flowers: b.flowers, waters: b.waters, glass: b.glass, cloth: b.cloth, beside, climb, low, lookouts: b.lookouts, sights: b.sights, groups: b.groups };
+  return { solids: b.solids, flames: b.flames, mason: b.mason, flowers: b.flowers, waters: b.waters, glass: b.glass, cloth: b.cloth, beside, climb, low, lookouts: b.lookouts, sights: b.sights, nooks: b.nooks, groups: b.groups };
 }

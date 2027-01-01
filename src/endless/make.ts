@@ -43,48 +43,52 @@ export interface Made {
   /** The ground of a castle, for more to come from while the player is in it. */
   inside: number[];
   /** Machines that mechs come out of, the spots before them, and the largest size that gets from there to where the section goes on. */
-  works: { at: Place; turn: number; mouth: number; most: number }[];
+  works: { at: Place; turn: number; mouth: number; most: number; /** Which of the two factions it is of. */ which: 0 | 1 }[];
   /** Where there is room for a giant, in the halls and courts of a castle. */
   halls: number[];
   /** Where treasures lie, from the same seed each time. */
   treasures: Place[];
 }
 
-export const TREASURES = 2;
+/** How many treasures there are in a castle at least, and at most. */
+export const TREASURES = { least: 3, most: 30 };
 /** Of whatever has fewer corners than this in a section, there is one piece and not one for each block: each piece costs as much to ask for as a thousand corners. */
 const LITTLE = 6000;
-/** Where in a castle there is room for some of them, apart from each other: on the open floor of a hall if there is any, and in a court if not. */
-function placeWorks(solids: readonly Solid[], spots: readonly Spot[], long: number, climb: number, rng: () => number, many: number): { at: Place; turn: number }[] {
+/** Each of the two factions of a castle has so many machines there. */
+const EACH = 2;
+/** Where in a castle there is room for them, apart from each other: on the open floor of a hall if there is any, and in a court if not. The best places come first: up in its top rooms above all, and in dead ends. */
+function placesForWorks(solids: readonly Solid[], spots: readonly Spot[], long: number, nooks: readonly Place[], rng: () => number): { at: Place; turn: number; isTop: boolean }[] {
   const near = nearIn(solids, 0);
   const isFree = (x: number, y: number, z: number, high: number) => !near(x, z).some((one) => covers(one, x, z) && one.y1 > y + 0.15 && one.y0 < y + high);
   const isFloor = (x: number, y: number, z: number) => near(x, z).some((one) => !isSloped(one) && covers(one, x, z) && Math.abs(one.y1 - y) < 0.05);
-  const steps = stepsFrom(spots, spots.findIndex(({ y, z, size }) => z === 0 && size >= 0 && Math.abs(y) < 0.1), -1);
-  const could = spots.filter(({ x, y, z, size, next }, k) => size >= 2 && next.length === 8 && z < -14 && z > -long + 10 && (steps[k] < 0 || steps[k] > 8) && [0, -6, climb].some((level) => Math.abs(level - y) < 0.05) && isFloor(x, y, z));
-  const all: { at: Place; turn: number }[] = [];
-  for (let n = 0; n < many; n++) {
-    let [best, most] = [undefined as { at: Place; turn: number } | undefined, 0];
-    for (let tries = 0; tries < 900 && could.length; tries++) {
-      // Where there is little room it has to do with less.
-      if (best && tries > 400) break;
-      const free = tries < 400 ? WORKS.free : 1.9;
-      const { x, y, z } = could[Math.floor(rng() * could.length)];
-      if (all.some(({ at }) => Math.hypot(at.x - x, at.z - z) < 24)) continue;
-      const quarter = Math.floor(rng() * 4);
-      const [w, d] = quarter % 2 ? [WORKS.deep, WORKS.wide] : [WORKS.wide, WORKS.deep];
-      let isGood = true;
-      for (let a = -w / 2 - free; isGood && a <= w / 2 + free + 0.01; a += 0.7) for (let c = -d / 2 - free; isGood && c <= d / 2 + free + 0.01; c += 0.7) {
+  const steps = stepsFrom(spots, spots.findIndex(({ y, z, size }) => z === 0 && size >= 0 && Math.abs(y) < 0.1), 0);
+  const could = spots.filter(({ x, y, z, size, next }, k) => size >= 1 && next.length === 8 && z < -14 && z > -long + 10 && steps[k] > 8 && isFloor(x, y, z));
+  const isNook = ({ x, y, z }: Place) => nooks.some((one) => Math.abs(one.y - y) < 0.1 && Math.hypot(one.x - x, one.z - z) < 7);
+  const isRoofed = ({ x, y, z }: Place) => near(x, z).some((one) => covers(one, x, z) && one.y0 > y + WORKS.high);
+  // The top rooms: those of the highest floor that has any large enough, and of the one under it.
+  const top = could.reduce((most, spot) => (spot.y > most && spot.size >= 1 && isRoofed(spot) ? spot.y : most), 0);
+  const isTop = ({ y }: Place) => top > 5 && y > top - 6.1;
+  const liked = could.filter((spot) => isTop(spot) || isNook(spot));
+  const all: { at: Place; turn: number; isTop: boolean; good: number }[] = [];
+  for (let tries = 0; tries < 2600 && could.length; tries++) {
+    // Half of the tries go to the places that it likes.
+    const from = tries % 2 && liked.length ? liked : could;
+    const { x, y, z } = from[Math.floor(rng() * from.length)];
+    const quarter = Math.floor(rng() * 4);
+    const [w, d] = quarter % 2 ? [WORKS.deep, WORKS.wide] : [WORKS.wide, WORKS.deep];
+    const hasRoom = (free: number) => {
+      for (let a = -w / 2 - free; a <= w / 2 + free + 0.01; a += 0.7) for (let c = -d / 2 - free; c <= d / 2 + free + 0.01; c += 0.7) {
         const isUnder = Math.abs(a) <= w / 2 + 0.3 && Math.abs(c) <= d / 2 + 0.3;
-        isGood = isFloor(x + a, y, z + c) && isFree(x + a, y, z + c, isUnder ? WORKS.high + 0.4 : 3);
+        if (!isFloor(x + a, y, z + c) || !isFree(x + a, y, z + c, isUnder ? WORKS.high + 0.4 : 3)) return false;
       }
-      if (!isGood) continue;
-      const isIndoors = near(x, z).some((one) => covers(one, x, z) && one.y0 > y + WORKS.high);
-      const good = 1 + (isIndoors ? 2 : 0) + rng();
-      if (good > most) [best, most] = [{ at: { x, y, z }, turn: (quarter * Math.PI) / 2 }, good];
-      if (most > 3) break;
-    }
-    if (best) all.push(best);
+      return true;
+    };
+    // Where there is little room it has to do with less.
+    if (!hasRoom(1.5)) continue;
+    const isIndoors = isRoofed({ x, y, z });
+    all.push({ at: { x, y, z }, turn: (quarter * Math.PI) / 2, isTop: isTop({ x, y, z }), good: (hasRoom(WORKS.free) ? 3 : hasRoom(1.9) ? 1.5 : 0) + (isIndoors ? 2 + (isTop({ x, y, z }) ? 3 : 0) + (isNook({ x, y, z }) ? 3 : 0) : 0) + 2 * rng() });
   }
-  return all;
+  return all.sort((a, b) => b.good - a.good);
 }
 
 const lotOf = (name: Lot['name'], shape: THREE.BufferGeometry, strip?: number): Lot => ({
@@ -163,7 +167,7 @@ export function spotsAround(spots: readonly Spot[], more: readonly Solid[], soli
 export function makeSection(order: Order, spans: Spans): Made {
   setWidth(order.bridge);
   const { long, castle, stretch, base } = partOf(order.seed, order.number);
-  const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, groups } = buildSection(order, (name) => spans[name] ?? 1);
+  const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, nooks, groups } = buildSection(order, (name) => spans[name] ?? 1);
   const lots = mason.shapes(LITTLE).map(([key, shape]) => {
     const [strip, name, block] = key.split('|');
     if (strip === 'small') return { ...lotOf(name as MaterialName, shape), isSmall: true };
@@ -177,37 +181,60 @@ export function makeSection(order: Order, spans: Spans): Made {
   if (glass.length) lots.push(lotOf('Glass', joined(glass)));
   let spots = spotsOf(solids, order.width, beside, climb, long);
   const works: Made['works'] = [];
-  // As many as there is castle for.
-  const many = castle === undefined ? 1 : Math.max(1, Math.round((order.bridge * long) / 6300));
-  const placed = castle === undefined ? [] : placeWorks(solids, spots, long, climb, createRng(deriveSeed(order.seed, `works ${order.number}`)), many);
-  if (placed.length) {
-    const more = placed.map(({ at, turn }) => {
+  if (castle !== undefined) {
+    const rng = createRng(deriveSeed(order.seed, `works ${order.number}`));
+    const places = placesForWorks(solids, spots, long, nooks, rng);
+    // Far from each other if that can be, and nearer if it cannot.
+    let tops = 0;
+    for (const apart of [26, 18, 12, 8]) for (const place of places) {
+      if (works.length === 2 * EACH) break;
+      const { at, turn, isTop } = place;
+      // One is always further down, on the way through.
+      if (isTop && tops === 2 * EACH - 1 && apart > 12) continue;
+      if (works.some((other) => Math.hypot(other.at.x - at.x, other.at.z - at.z, (other.at.y - at.y) * 2) < apart)) continue;
       const [w, d] = Math.abs(Math.sin(turn)) > 0.5 ? [WORKS.deep, WORKS.wide] : [WORKS.wide, WORKS.deep];
-      return { x0: at.x - w / 2, x1: at.x + w / 2, z0: at.z - d / 2, z1: at.z + d / 2, y0: at.y, y1: at.y + WORKS.high };
+      const own = { x0: at.x - w / 2, x1: at.x + w / 2, z0: at.z - d / 2, z1: at.z + d / 2, y0: at.y, y1: at.y + WORKS.high };
+      const next = spotsAround(spots, [own], [...solids, own], order.width, beside, climb, long);
+      const out = WORKS.deep / 2 + 2;
+      const [mx, mz] = [at.x + Math.sin(turn) * out, at.z + Math.cos(turn) * out];
+      let [mouth, least] = [-1, Infinity];
+      next.forEach(({ x, y, z, size }, k) => { const far = Math.hypot(x - mx, z - mz) - size * 0.3; if (size >= 0 && Math.abs(y - at.y) < 0.1 && far < least) [mouth, least] = [k, far]; });
+      // None is made that would be shut in.
+      let most = mouth < 0 ? -1 : Math.min(next[mouth].size, SIZES.filter(({ tall }) => tall <= WORKS.lets).length - 1);
+      const getsOut = (size: number) => { const from = stepsFrom(next, mouth, size); return next.filter(({ z }, k) => from[k] >= 0 && (z > -1 || z < -long + 2)).length > 3; };
+      while (most >= 0 && !getsOut(most)) most--;
+      if (most < 0) continue;
+      solids.push(own);
+      spots = next;
+      works.push({ at, turn, mouth, most, which: 0 });
+      if (isTop) tops++;
+    }
+    // Two of each faction's, in any order from the gate on. The mouths are found again, for the spots have other numbers by now.
+    const order2 = rng() < 0.5 ? [0, 1, 1, 0] as const : [1, 0, 0, 1] as const;
+    works.sort((a, b) => b.at.z - a.at.z).forEach((one, k) => {
+      const out = WORKS.deep / 2 + 2;
+      const [mx, mz] = [one.at.x + Math.sin(one.turn) * out, one.at.z + Math.cos(one.turn) * out];
+      let least = Infinity;
+      spots.forEach(({ x, y, z, size }, n) => { const far = Math.hypot(x - mx, z - mz) - size * 0.3; if (size >= 0 && Math.abs(y - one.at.y) < 0.1 && far < least) [one.mouth, least] = [n, far]; });
+      one.most = Math.min(one.most, spots[one.mouth].size);
+      one.which = order2[k % 4];
     });
-    solids.push(...more);
-    spots = spotsAround(spots, more, solids, order.width, beside, climb, long);
-  }
-  for (const { at, turn } of placed) {
-    const out = WORKS.deep / 2 + 2;
-    const [mx, mz] = [at.x + Math.sin(turn) * out, at.z + Math.cos(turn) * out];
-    let [mouth, least] = [-1, Infinity];
-    spots.forEach(({ x, y, z, size }, k) => { const far = Math.hypot(x - mx, z - mz) - size * 0.3; if (size >= 0 && Math.abs(y - at.y) < 0.1 && far < least) [mouth, least] = [k, far]; });
-    // None is made that would be shut in.
-    let most = mouth < 0 ? -1 : Math.min(spots[mouth].size, SIZES.filter(({ tall }) => tall <= WORKS.lets).length - 1);
-    const getsOut = (size: number) => { const from = stepsFrom(spots, mouth, size); return spots.filter(({ z }, k) => from[k] >= 0 && (z > -1 || z < -long + 2)).length > 3; };
-    while (most >= 0 && !getsOut(most)) most--;
-    works.push({ at, turn, mouth, most });
   }
   // Off the way in, and where one can get to.
   const start = spots.findIndex(({ y, z }) => z === 0 && Math.abs(y) < 0.1);
   const steps = stepsFrom(spots, start, -1);
-  const free = spots.filter(({ z }, k) => steps[k] > 0 && z < -8 && z > -long + 8);
   const rng = createRng(deriveSeed(order.seed, `treasure ${order.number}`));
   const treasures: Place[] = [];
-  for (let tries = 0; tries < 60 && treasures.length < TREASURES * many && free.length; tries++) {
-    const { x, y, z } = free[Math.floor(rng() * free.length)];
-    if (treasures.every((other) => Math.hypot(other.x - x, other.z - z) > 18)) treasures.push({ x, y, z });
+  const put = ({ x, y, z }: Place, apart: number) => { if (treasures.length < TREASURES.most && treasures.every((other) => Math.hypot(other.x - x, other.z - z, other.y - y) > apart)) treasures.push({ x, y, z }); };
+  const own = spots.filter((_, k) => steps[k] > 0);
+  for (const nook of nooks) {
+    const near = own.filter(({ x, y, z }) => Math.abs(y - nook.y) < 0.2 && Math.hypot(x - nook.x, z - nook.z) < 3).sort((p, q) => Math.hypot(p.x - nook.x, p.z - nook.z) - Math.hypot(q.x - nook.x, q.z - nook.z))[0];
+    if (near) put(near, 3);
+  }
+  // A castle without dead ends has some in its furthest corners.
+  if (castle !== undefined) {
+    const far = spots.map((spot, k) => ({ spot, far: steps[k] })).filter((one) => one.far > 0 && one.spot.size >= 0 && one.spot.z < -8 && one.spot.z > -long + 8).sort((p, q) => q.far - p.far);
+    for (let tries = 0; tries < 60 && treasures.length < TREASURES.least && far.length; tries++) put(far[Math.floor(rng() ** 2 * far.length * 0.3)].spot, 18);
   }
   // Just inside the gates, on the ground.
   const gates = castle === 0 ? spots.flatMap(({ z, y, size }, k) => (size >= 0 && Math.abs(y) < 0.1 && z < -7 && z > -14.5 && steps[k] > 0 ? [k] : [])) : [];

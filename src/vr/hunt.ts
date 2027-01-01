@@ -4,11 +4,13 @@ import { wear, type MechModel, type MechPaint } from '../mechs/models';
 import { METRES_PER_UNIT, metres } from '../scale';
 import { LABYRINTH } from '../maze/space';
 import type { Place, Works, World } from '../maze/walking';
-import { createFoes, FALLS_APART, GUNS, halfOf, muzzleOf, strideOf, type Foe, type FoeKind, type Player, type Shot, type Ways } from './foes';
+import { createFoes, FALLS_APART, GUNS, halfOf, muzzleOf, REELS, takesOf, strideOf, type Foe, type FoeKind, type Player, type Shot, type Ways } from './foes';
 import type { Glows } from './glows';
 import { createHearts } from './hearts';
 import type { Sounds } from './sounds';
 import { createWorksShown } from './works';
+import { createTorches } from './torches';
+import type { LampSite } from './lamps';
 
 const SHOT = new THREE.Color(1, 0.32, 0.08);
 const FIRE = [new THREE.Color(1, 0.75, 0.4), new THREE.Color(1, 0.3, 0.06), new THREE.Color(0.35, 0.05, 0.02)];
@@ -24,6 +26,8 @@ const SENT_IN = 3;
 const STEPS_FALL = [5, 2] as const;
 const PINK = new THREE.Color(1, 0.25, 0.5);
 const PUFFS = 11;
+/** How far a torch shines at most, in metres. */
+const BEAM = 14;
 /** How each kind of shot looks: how broad its glow and its heart of light are, in metres, how many glows follow it, and how far apart. */
 const LOOKS: Readonly<Record<Shot['kind'], { wide: number; core: number; tail: number; apart: number; heart: number }>> = {
   shells: { wide: 0.6, core: 0.2, tail: 5, apart: 0.07, heart: 0.62 },
@@ -45,6 +49,16 @@ const hueOf = (hue: number | undefined): THREE.Color => {
 const dice = (...of: number[]) => { const x = Math.sin(of.reduce((sum, one, k) => sum + (one + 1) * (12.9898 + 65.17 * k), 0)) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
 const inUnits = ({ x, y, z }: Place, to: THREE.Vector3) => to.set(metres(x), metres(y), metres(z));
 
+/** Which parts come off one that can take several bolts, one lot for each: its arms and launchers, with the barrels on them, and its head. The gun that it shoots with stays to the last. */
+function breaksOf({ parts, muzzle }: MechModel): number[][] {
+  const off = (at: readonly number[], to: readonly number[]) => Math.hypot(at[0] - to[0], at[1] - to[1], at[2] - to[2]);
+  const large = parts.flatMap(({ is }, k) => (is === 'arm' || is === 'launcher' || is === 'head' ? [k] : []));
+  const lots = new Map(large.map((k) => [k, [k]]));
+  parts.forEach(({ is, at }, k) => { if (is === 'spin' && large.length) lots.get(large.reduce((p, q) => (off(parts[q].at, at) < off(parts[p].at, at) ? q : p)))!.push(k); });
+  const rank = (k: number) => off(parts[k].at, muzzle) - (parts[k].is === 'head' ? 0.5 : 0);
+  return [...lots].sort(([p], [q]) => rank(q) - rank(p)).slice(0, -1).map(([, lot]) => lot);
+}
+
 export interface HuntFaction extends MechPaint { ways: Partial<Ways> }
 
 export interface Hunt {
@@ -56,6 +70,8 @@ export interface Hunt {
   /** A burst has spread so wide round here, in metres, and breaks up what it reaches. Whom it has struck already is in `struck`. */
   ring(place: Place, wide: number, high: number, struck: Set<unknown>): void;
   foes: ReturnType<typeof createFoes>;
+  /** Where the torches of the mechs shine, for the lamps to go to. */
+  torches(): readonly LampSite[];
   /** Has them shoot hearts, or shells and bullets. What is in the air already changes too. */
   befriend(isFriendly: boolean): void;
   /** Takes them to another world, where they wear and fight as `paintAt` says for the place that they come to. */
@@ -92,11 +108,13 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying vec2 at; void main() { float d = 1.0 - min(dot(at, at), 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, 0.75 * d * d); }',
   });
-  const drawn = models.map(({ mesh, parts }) => {
+  const torches = createTorches();
+  const drawn = models.map((model) => {
+    const { mesh, parts } = model;
     const shadow = new THREE.Mesh(shade, shadeMaterial);
     shadow.frustumCulled = false;
     object.add(mesh, shadow);
-    return { mesh, shadow, parts, isAbout: false, isTracked: parts.some(({ is }) => is === 'wheel'), shownFor: 0, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
+    return { mesh, shadow, parts, isAbout: false, torch: { lit: 0, long: 6, reach: 6, looksIn: 0, isDark: false, site: { at: new THREE.Vector3(), strength: 3.2, reach: metres(15) } as LampSite }, /** Seconds since each of `breaks` came off, and the way that the bolt went. */ lost: [] as { age: number; blown: Place }[], breaks: breaksOf(model), isTracked: parts.some(({ is }) => is === 'wheel'), shownFor: 0, bones: mesh.skeleton.bones, rest: mesh.skeleton.bones.map((bone) => bone.position.clone()) };
   });
   // Red round the edge of what the player sees, and always there, so that no shader is built as they are first hit.
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), new THREE.ShaderMaterial({
@@ -108,7 +126,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
   red.frustumCulled = false;
   red.renderOrder = 20;
   head.add(red);
-  object.add(hearts.object, machines.object);
+  object.add(hearts.object, machines.object, torches.object);
   let hurtFor = 0;
   let sinceOof = OOFS;
   const sparks: { at: THREE.Vector3; age: number; size: number }[] = [];
@@ -117,7 +135,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     sparks.push({ at, age: 0, size });
     return at;
   };
-  const [at, way, colour] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
+  const [at, way, colour, colourless] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Color(), new THREE.Vector3()];
 
   /** A leg goes back with the ground while its foot is down, and is lifted forward again. */
   function pose(foe: Foe, player: Player | undefined, seconds: number) {
@@ -168,6 +186,59 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     });
   }
 
+  /** In the dark it has a torch on, that points the way it looks. */
+  function shine(foe: Foe, seconds: number) {
+    const { torch } = drawn[foe.kind];
+    const from = { x: foe.at.x - Math.sin(foe.turn) * foe.height * 0.24, y: foe.at.y + foe.hop + foe.height * 0.72, z: foe.at.z - Math.cos(foe.turn) * foe.height * 0.24 };
+    // A little down, to where it treads.
+    const fall = 0.13;
+    way.set(-Math.sin(foe.turn) * Math.cos(fall), -Math.sin(fall), -Math.cos(foe.turn) * Math.cos(fall));
+    torch.looksIn -= seconds;
+    if (torch.looksIn <= 0) {
+      torch.looksIn = 0.2 + 0.1 * Math.random();
+      torch.isDark = foe.below <= 0 && (world.isDark?.(foe.at) ?? false);
+      if (torch.isDark) torch.reach = Math.min(BEAM, world.strikes(from, way, BEAM)?.far ?? BEAM);
+    }
+    torch.lit += THREE.MathUtils.clamp((torch.isDark ? 1 : 0) - torch.lit, -seconds, seconds);
+    if (torch.lit <= 0) return;
+    torch.long += (torch.reach - torch.long) * Math.min(1, seconds * 6);
+    inUnits(from, at);
+    torches.add(at, way, torch.long, torch.lit);
+    glows.add(at, metres(0.16 + 0.05 * foe.height), isFriendly ? PINK : torches.hue, 1.5 * torch.lit);
+    // The pool where it ends, and the lamp a little before that.
+    if (torch.long < BEAM - 0.5) glows.add(colourless.copy(at).addScaledVector(way, metres(torch.long - 0.15)), metres(0.4 + torch.long * 0.34), torches.hue, 0.5 * torch.lit);
+    torch.site.at.copy(at).addScaledVector(way, metres(Math.max(0.5, Math.min(3.5, torch.long - 0.8))));
+    torch.site.strength = 3.4;
+  }
+  /** What a bolt has done to one that still walks: parts of it fly off, it burns where they were, and it rocks back. */
+  function wound(foe: Foe, seconds: number) {
+    const own = drawn[foe.kind];
+    const { mesh, parts, bones, rest, lost, breaks } = own;
+    if (!foe.struck) return;
+    mesh.rotation.x = 0.16 * Math.sin(Math.PI * Math.min(1, foe.reels / REELS)) * (foe.reels / REELS);
+    const [sin, cos] = [Math.sin(foe.turn), Math.cos(foe.turn)];
+    lost.forEach((one, n) => {
+      one.age += seconds;
+      const [bx, bz] = [one.blown.x * cos - one.blown.z * sin, one.blown.x * sin + one.blown.z * cos];
+      for (const k of breaks[n] ?? []) {
+        const bone = bones[k];
+        const pace = [1.2 * Math.sign(parts[k].at[0]) + bx + 0.4 * dice(k, n, 1), 2.6, bz + 0.5 * dice(k, n, 3)].map((v) => (v * 1.5) / foe.height);
+        const fell = pace[1] * one.age - (4.9 / foe.height) * one.age * one.age;
+        bone.position.set(rest[k].x + pace[0] * one.age, rest[k].y + Math.max(fell, 0.05 - parts[k].at[1]), rest[k].z + pace[2] * one.age);
+        for (const [a, axis] of (['x', 'y', 'z'] as const).entries()) bone.rotation[axis] = 4 * dice(k, n, 4 + a) * Math.min(one.age, 1);
+        bone.scale.setScalar(Math.max(1e-3, THREE.MathUtils.smoothstep(1.4 - one.age, 0, 0.5)));
+      }
+      // A small fire that breathes slowly, where the part was.
+      const [x, y, z] = parts[breaks[n]?.[0] ?? 0].at.map((v) => v * foe.height);
+      const from = breaks[n] ? y : foe.height * 0.6;
+      for (let k = 0; k < 3; k++) {
+        const part = (one.age * 0.55 + k / 3) % 1;
+        at.set(foe.at.x + x * cos + z * sin, foe.at.y + foe.hop + from + part * 0.28 * foe.height, foe.at.z + z * cos - x * sin).multiplyScalar(metres(1));
+        glows.add(at, metres(foe.height * (0.1 + 0.07 * part)), isFriendly ? PINK : FIRE[part < 0.4 ? 1 : 2], 0.9 * (1 - part) * Math.min(1, one.age * 3));
+      }
+    });
+  }
+
   function fall(foe: Foe, seconds: number) {
     const { parts, bones, rest } = drawn[foe.kind];
     const { broken: age, blown } = foe;
@@ -207,8 +278,17 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
     if (isFriendly) { sounds.play('twinkle', 1.2, 0.8, struck); burstAt({ ...foot, y: foot.y + 3 }, 60); } else sounds.play('blast', 3, 0.55, struck);
     ruined(foes.worksOf(castle));
   }
-  /** One breaks up, blown this way. */
+  /** A bolt or a burst strikes one: it breaks up, blown this way, if that is more than it can take. */
   function slay(foe: Foe, blown: Place, struck: THREE.Vector3) {
+    if (!foes.hit(foe)) {
+      const own = drawn[foe.kind];
+      own.lost.push({ age: 0, blown: { x: blown.x, y: blown.y, z: blown.z } });
+      (own.mesh.material as THREE.Material).userData.burnt.value = 0.25 + (0.5 * foe.struck) / takesOf(kinds[foe.kind]);
+      spark({ x: struck.x * METRES_PER_UNIT, y: struck.y * METRES_PER_UNIT, z: struck.z * METRES_PER_UNIT }, 0.9 + 0.25 * foe.height);
+      if (isFriendly) burstAt({ ...foe.at, y: foe.at.y + foe.height * 0.6 }, 10);
+      sounds.play(isFriendly ? 'pop' : 'blast', isFriendly ? 1.2 : 1, isFriendly ? 0.8 : 1.9 - 0.1 * foe.height, struck);
+      return;
+    }
     foes.breakUp(foe, { x: blown.x, y: blown.y, z: blown.z });
     const { at: foot, height } = foe;
     felled(foot, height);
@@ -228,6 +308,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       paintAt = paint;
       foes.enter(next, paint && ((at, which) => paint(at, which)?.ways));
     },
+    torches: () => foes.foes.flatMap(({ kind, state }) => (state === 'walking' && drawn[kind].torch.lit > 0 ? [drawn[kind].torch.site] : [])),
     befriend(friendly) { isFriendly = friendly; },
     isAimedAt(from, direction) {
       const place = { x: from.x * METRES_PER_UNIT, y: from.y * METRES_PER_UNIT, z: from.z * METRES_PER_UNIT };
@@ -310,12 +391,17 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           }
         }
       }
+      torches.begin();
       for (const foe of foes.foes) {
         const own = drawn[foe.kind];
         const { mesh, shadow } = own;
         if (own.isAbout !== (foe.state !== 'none')) {
           own.isAbout = !own.isAbout;
-          if (own.isAbout) wear(mesh, paintAt?.(foe.at, foe.which));
+          if (own.isAbout) {
+            wear(mesh, paintAt?.(foe.at, foe.which));
+            own.lost.length = own.torch.lit = 0;
+            (mesh.material as THREE.Material).userData.burnt.value = 0;
+          }
         }
         // One that is not about is still drawn for a while at first, too small to see, so that nothing is built or sent as it comes.
         mesh.visible = shadow.visible = foe.state !== 'none' || own.shownFor < SENT_IN;
@@ -331,6 +417,8 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
         if (foe.state === 'broken') fall(foe, seconds);
         else {
           pose(foe, player, seconds);
+          wound(foe, seconds);
+          shine(foe, seconds);
           const { sky } = (mesh.material as THREE.Material).userData as { sky: { value: number } };
           sky.value += ((world.isUnderSky({ ...foe.at, y: foe.at.y + 1 }) ? 1 : 0) - sky.value) * Math.min(1, seconds * 2);
           if (foe.heat > 0) glows.add(inUnits(muzzleOf(foe, kinds), at), metres(0.1 + 0.35 * foe.heat), isFriendly ? PINK : hueOf(foe.ways.hue), (foe.spun < 0 && kinds[foe.kind].gun === 'minigun' ? 0.5 : 2) * foe.heat);
@@ -347,7 +435,8 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       }
       const made = foes.takeMade();
       if (made) sounds.play(isFriendly ? 'pop' : 'thump', 0.9, 0.5, machines.open(made, world.works?.() ?? []));
-      machines.draw(seconds, (world.works?.() ?? []).filter(({ at }) => world.isUpAt?.(at) ?? true), foes.leftOf, isFriendly);
+      machines.draw(seconds, (world.works?.() ?? []).filter(({ at }) => world.isUpAt?.(at) ?? true), foes.leftOf, isFriendly, paintAt);
+      torches.end();
       hearts.begin(head);
       for (const [k, shot] of foes.shots.entries()) {
         inUnits(shot.at, at);

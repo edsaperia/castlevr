@@ -34,6 +34,8 @@ import type { MechModel } from '../mechs/models';
 import { createGlows } from './glows';
 import { createHunt, type Hunt } from './hunt';
 import { createHaunts } from './haunts';
+import { createBearings, type Standing } from './bearings';
+import { WORKS_TAKE } from './foes';
 import { createLamps, type LampSite } from './lamps';
 import { createHoard, type Hoard } from './loot';
 import { COSTS } from './chamber';
@@ -182,9 +184,19 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       const angle = Math.random() * 0.8 + (k / many) * 2 * Math.PI;
       const out = many > 1 ? 1.3 : 0;
       const high = [3, 2.2, 1.6].find((y) => !world.isSolid(foot.x + out * Math.cos(angle), foot.y + y, foot.z + out * Math.sin(angle), 0.4));
-      if (high) storm.put({ x: foot.x + out * Math.cos(angle), y: foot.y + high + 0.2 * k, z: foot.z + out * Math.sin(angle) });
+      if (high) storm.put({ x: foot.x + out * Math.cos(angle), y: foot.y + high + 0.2 * k, z: foot.z + out * Math.sin(angle) }, high);
     }
   }, (left) => hoard.tell('Factory destroyed', left ? `${left} more ${left === 1 ? 'works' : 'work'} in this castle` : 'No more mechs are made here'));
+  const bearings = createBearings(camera);
+  /** The factories of the castle that the player is in, each faction's side by side. */
+  const factoriesHere = (): Standing[] => {
+    const number = bridge.numberAt(place);
+    if (!bridge.isCastle(number)) return [];
+    return (world.works?.() ?? []).filter(({ castle }) => castle === bridge.castleOf(number)).sort((a, b) => a.which - b.which).map(({ key, at, which }) => {
+      const left = hunt.foes.leftOf(key);
+      return { key, paint: bridge.factionAt(at, which), left, hits: Math.round((1 - left) * WORKS_TAKE) };
+    });
+  };
   const hoard = createHoard(glows, sounds, camera, place);
   const eye = new THREE.Vector3();
   const ahead = new THREE.Vector3();
@@ -198,7 +210,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     hoard.tell('Your sentry is lost in the clouds', 'They have given you its bolts back');
   });
   const storm: Storm = createStorm({
-    placeOne: (others) => haunts.placeOne(head, others), taken: (at) => haunts.take(at), isLost: (at) => haunts.isLost(at, head),
+    placeOne: (others) => haunts.placeOne(head, others), isClear: (at) => haunts.isClear(at), taken: (at) => haunts.take(at), isLost: (cloud) => haunts.isLost(cloud, head),
     canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
     sentries, head: camera, tooFew: () => hoard.tell(`A sentry takes ${COSTS} bolts`, 'Draw more out of the clouds'),
   });
@@ -547,7 +559,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     ambient.groundColor.setHex(sky.ambient.ground);
     const [within, without] = [sky.ambient.strength * DAYLIGHT_INSIDE + sky.direct.strength * OFF_THE_STONE, sky.ambient.strength * DAYLIGHT_OUTSIDE];
     ambient.intensity = strength * without;
-    setInside(within / without);
+    // The castles on the bridge say themselves what gets into each corner of them, so the rest is nearly dark.
+    setInside((within / without) * (isOnBridge ? 0.35 : 1));
     sun.color.setHex(sky.direct.colour);
     sun.intensity = sky.direct.strength * strength;
     sun.position.copy(sun.target.position).addScaledVector(skyward(sky.direct.direction), metres(150));
@@ -679,7 +692,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
           hoard.tell(two.map(({ name }) => name).join(' & '), `${known[0].toUpperCase()}${known.slice(1)}`);
         }
       }
-      lamps.enter(bridge.sites(), bridge.fires());
+      lamps.enter([...bridge.sites(), ...hunt.torches()], bridge.fires());
     }
     scene.updateMatrixWorld();
     glows.begin();
@@ -692,6 +705,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     hunt.draw(passed, isPlaying() && mood !== 'off' && !trip ? player : undefined, storm.shake);
     const unit = renderer.xr.isPresenting ? METRES_PER_UNIT : 1;
     passWeather(passed, unit);
+    bearings.draw(passed, renderer.xr.isPresenting, isOnBridge && isPlaying(), isOnBridge && isPlaying() && mood !== 'off' ? factoriesHere() : []);
     hoard.draw(passed, isPlaying() ? { x: eye.x, y: place.y, z: eye.z } : undefined);
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
     haunts.pass(passed);

@@ -45,6 +45,7 @@ export function createSentriesShown(hunt: Pick<Hunt, 'strike' | 'ring' | 'foes'>
   let nextShot = 0;
   /** How each glows and spins now, eased. */
   const moods = new WeakMap<Sentry, { spin: number; fast: number; charge: number }>();
+  const [rolled, along] = [new THREE.Quaternion(), new THREE.Vector3(0, 0, 1)];
   const moodOf = (one: Sentry) => { const known = moods.get(one) ?? { spin: Math.random() * 6, fast: 0.6, charge: 0.2 }; moods.set(one, known); return known; };
   let time = 0;
   /** Where the last shot left from: the top one of three wands, or the only one. */
@@ -77,7 +78,9 @@ export function createSentriesShown(hunt: Pick<Hunt, 'strike' | 'ring' | 'foes'>
   });
 
   let count = 0;
-  function wand(middle: THREE.Vector3, long: number, thick: number, charge: number) {
+  /** One crystal, rolled so far about its own length. */
+  function wand(middle: THREE.Vector3, long: number, thick: number, charge: number, roll: number) {
+    turn.multiply(rolled.setFromAxisAngle(along, roll));
     const by = (metres(1) * long) / WHOLE;
     size.set(by * thick, by * thick, by);
     matrix.compose(at.copy(middle).addScaledVector(ahead, -MIDDLE * by), turn, size);
@@ -89,10 +92,11 @@ export function createSentriesShown(hunt: Pick<Hunt, 'strike' | 'ring' | 'foes'>
   function show(kind: SentryKind, scale: number, spin: number, charge: number) {
     const { many, out, thick } = LOOKS[kind];
     const long = SENTRY_WAYS[kind].long * scale;
-    turn.setFromUnitVectors(forwards, ahead);
     for (let k = 0; k < many; k++) {
       const angle = spin + (k / many) * 2 * Math.PI;
-      wand(from.copy(to).add(aside.set(Math.cos(angle), Math.sin(angle), 0).applyQuaternion(turn).multiplyScalar(metres(out * scale))), long, thick, charge);
+      // All of them turn about the axis between them as one, each with the same side towards it.
+      turn.setFromUnitVectors(forwards, ahead);
+      wand(from.copy(to).add(aside.set(Math.cos(angle), Math.sin(angle), 0).applyQuaternion(turn).multiplyScalar(metres(out * scale))), long, thick, charge, angle);
     }
     glows.add(to, metres((0.25 + 0.3 * long) * (0.6 + 0.4 * charge)), BLOOM, 0.1 + 0.16 * charge);
   }

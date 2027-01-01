@@ -13,6 +13,7 @@ import type { FireSpot, LampSite } from '../vr/lamps';
 import type { Loot, Piece } from '../vr/loot';
 import { camouflages } from '../mechs/models';
 import { factionsOf } from './factions';
+import { createFogBank } from './fogBank';
 import { createHouseSets, HOUSE_STONED } from './houseSets';
 import { landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
@@ -43,6 +44,8 @@ const SMALL_WITHIN = 80;
 const HIDES = 14;
 /** Seconds of each picture that go to making a new section ready to be walked on. */
 const READIES = 0.0012;
+/** With less daylight than this the mechs light their torches outdoors too. */
+const NIGHT = 0.22;
 /** As on the walls of the castle. */
 const REACH = metres(17);
 
@@ -84,6 +87,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   sea.renderOrder = 0.5;
   sea.frustumCulled = false;
   object.add(sea);
+  const fogBank = createFogBank(uniforms);
+  object.add(fogBank.object);
   const spans: Spans = { ...Object.fromEntries(NAMES.map((name) => [name, library.span(name)])), Dyed: library.span('Carved stone') };
   const plainOf = (name: Lot['name'], stretch: number) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : name === 'Dyed' ? stoneMaterial(library, 'Carved stone') : stoneMaterial(isStoned(name) ? houses.libraryOf(stretch) : library, name));
   /** Where two of them are in the very same place, the one that is later in the list is seen, and neither flickers through the other. */
@@ -102,7 +107,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     }
   }
 
-  const bridge = createBridgeWorld();
+  const bridge = createBridgeWorld(1, () => uniforms.light.value < NIGHT);
   const houseOf = (stretch: number) => landOf(seed, stretch).house;
   /** Whether a land's stone is ready to be shown. */
   const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(seed, number) !== stretch && stretchOf(seed, number) % 2 === stretch % 2));
@@ -212,7 +217,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   let lying: { key: string; piece: Piece }[] = [];
   let lyingFor = '';
   const loot: Loot = {
-    get pieces() { return lying.map(({ piece }) => piece); },
+    get pieces() { return lying.filter(({ piece }) => bridge.world.isUpAt!(piece.at)).map(({ piece }) => piece); },
     found: () => taken.size,
     pass(seconds, player) {
       const key = [...bridge.standing.keys()].join();
@@ -272,6 +277,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     startsAt: (number: number) => partOf(seed, number).far,
     castleOf: (number: number) => stretchOf(seed, number),
     isLeft: (number: number) => { const { side } = partOf(seed, number); return side === 'after' || side === 'both'; },
+    isCastle: (number: number) => castlePart(seed, number) !== undefined,
     isGate: (number: number) => castlePart(seed, number) === 0,
     /** Starts it all over: from a new seed, or as wide as is wanted now, at whichever section. */
     begin(options: { seed?: number; width?: number; number?: number }) {
@@ -292,6 +298,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       lyingFor = '';
       for (const number of [...shown.keys()]) drop(number);
       bridge.use(seed);
+      fogBank.forget();
     },
     /** Whether enough of it stands to walk on. */
     isReady: () => isDressed(stretchOf(seed, from)) && [0, 1].every((k) => shown.get(from + k)?.waiting.length === 0 && !readying.some(({ number }) => number === from + k)),
@@ -336,6 +343,10 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         setSnow(metres(startOf(seed, past)), metres(startOf(seed, first)));
       }
       farthest = Math.max(farthest, Math.round(START - eye.z));
+      // The first part ahead that is not there, or still on its way up.
+      let next = Math.max(0, numberAt(seed, eye.z));
+      while ((shown.get(next)?.age ?? 0) >= RISES.for) next++;
+      fogBank.draw(passed, { z: startOf(seed, next), y: partOf(seed, next).base });
       // Not with its middle right under the eye: some graphics chips draw it over everything then, for whoever looks quite level.
       sea.position.x = metres(eye.x) + 1.7;
       sea.position.z = metres(eye.z) + 2.9;

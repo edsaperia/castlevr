@@ -6,6 +6,7 @@ import { APART, createWalking, MARGIN, packSpots, spotBy, type Hold, type Place,
 import type { Made } from './make';
 import { castlePart, layoutOf, numberAt, partOf, startOf, stretchOf } from './layout';
 import { fitWidth, VARIES } from './settings';
+import { roomAt } from './sights';
 
 /** Mechs and clouds come at least this far ahead of the player. */
 const AHEAD = 5;
@@ -21,7 +22,7 @@ export const widthOf = (seed: number, number: number, width: number) => fitWidth
 interface Standing { made: Made; solids: Solid[]; cells: number[]; spots: number[]; treasures: Place[] }
 
 /** `seed` is the one that its sections are made from. */
-export function createBridgeWorld(seed = 1) {
+export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false) {
   const PART = 2;
   const keyOf = (a: number, b: number) => b * 4096 + a;
   const cells = new Map<number, Solid[]>();
@@ -60,8 +61,8 @@ export function createBridgeWorld(seed = 1) {
 
   let works: Works[] = [];
   const listWorks = () => {
-    works = [...standing.values()].flatMap(({ made, spots: own }) => made.works.map(({ at, turn, mouth, most }) => ({
-      key: String(made.number), castle: stretchOf(seed, made.number), turn, most, mouth: own[mouth],
+    works = [...standing.values()].flatMap(({ made, spots: own }) => made.works.map(({ at, turn, mouth, most, which }, k) => ({
+      key: `${made.number} ${k}`, which, castle: stretchOf(seed, made.number), turn, most, mouth: own[mouth],
       at: { x: at.x, y: at.y + made.base, z: at.z + startOf(seed, made.number) },
     })));
   };
@@ -71,6 +72,12 @@ export function createBridgeWorld(seed = 1) {
     spots,
     works: () => works,
     isUnderSky: (at) => !walking.isCovered(at),
+    isDark(at) {
+      const number = numberAt(seed, at.z);
+      const made = standing.get(number)?.made;
+      const room = made?.sights ? roomAt(made.sights, at.x, at.y + 0.5 - made.base, at.z - startOf(seed, number)) : 0;
+      return made?.sights?.dark ? made.sights.dark[isNight() ? 'night' : 'day'][room] : isNight();
+    },
     comesHere: (at, player) => at.z < player.z - AHEAD,
     defence(player) {
       const here = Math.max(0, numberAt(seed, player.z));

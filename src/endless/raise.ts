@@ -13,15 +13,20 @@ import { box } from '../props/parts';
 import { metres } from '../scale';
 import { IRON, PARAPET, type Builder } from './builder';
 import { spill, viaduct, WING, type Wing } from './ground';
-import { ACROSS, keepOf, lieOf, prism, solidsOf, UNDER, UNIT, type Keep, type Lie } from './keep';
+import { ACROSS, deadEndsOf, keepOf, lieOf, netOf, prism, solidsOf, stepsIn, UNDER, UNIT, type Keep, type Lie } from './keep';
 import { FORE, layoutOf, RISE } from './layout';
 import { TALL, WINDOWS, type Spot2 } from './pictures';
 import { KINDS, LEAST } from './places';
 import { sightsOf } from './sights';
+import { stitch } from './stitch';
 
 /** How far under the lowest floor the water is, and its bed. */
 const WATER = 3;
 const BED = 4.6;
+/** How much of the light outdoors there is at a corner indoors: what comes in by the windows, and what the fires give. Far from both it is dark. */
+const litBy = (light: Uint8Array, k: number) => Math.min(1, 1.9 * (light[k * 4 + 3] / 255) ** 1.15 + 1.6 * (light[k * 4 + 2] / 255));
+/** A room is dark with less than this of it on its floor. */
+const DARK = 0.12;
 /** What is told of a stone's name over there: another name here, or nothing where we have our own. */
 const OTHERS: Readonly<Record<string, MaterialName | undefined>> = {
   'Plank floor': 'Rough timber', 'Stained glass': undefined, 'Stained glass from outside': undefined, 'Ledge plants': undefined, Climbers: undefined, 'Rain streaks': undefined, Flowers: undefined, Water: undefined,
@@ -48,11 +53,20 @@ export function wingsOf(keep: Keep, long: number, end: 0 | 1): Wing[] {
   return keep.wings[end].map(({ edge }) => ({ x: Math.round(lie.to(middleOf(edge))[0] * 100) / 100, isRoofed: false }));
 }
 
+/** A castle without cracks between its stones. */
+function stitched(dressed: DressedCastle): DressedCastle {
+  const lists = [...dressed.rooms.values(), ...dressed.outside];
+  const whole = stitch(lists.flat());
+  let from = 0;
+  const own = lists.map((list) => whole.slice(from, from += list.length));
+  return { ...dressed, rooms: new Map([...dressed.rooms.keys()].map((id, k) => [id, own[k]])), outside: own.slice(dressed.rooms.size) };
+}
+
 export interface Raised { beside: Solid[]; /** How far down it stands on something. */ deep: number; /** What of it, from its start on, is over nothing at all. */ gap?: readonly [number, number] }
 export function raise(b: Builder, seed: number, stretch: number, width: number, banners: readonly [Spot2, Spot2]): Raised {
   const { long } = b;
   const keep = castleOf(seed, stretch, width);
-  const dressed = dressCastle(withOpenWells(keep.plan));
+  const dressed = stitched(dressCastle(withOpenWells(keep.plan)));
   const lie = lieOf(keep, long);
   const { storeys } = dressed;
   const { plan } = storeys;
@@ -188,7 +202,7 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
       const [nx, ny] = [normals[k * 4] / 127, -normals[k * 4 + 2] / 127];
       normal.set([nx * ay - ny * ax, normals[k * 4 + 1] / 127, -(nx * ax + ny * ay)], k * 3);
       uv.set([(uvs[k * 2] * metres(UNIT)) / span, (uvs[k * 2 + 1] * metres(UNIT)) / span], k * 2);
-      const share = strip === 'in' || strip === 'room' ? Math.max(0.21, (light[k * 4 + 3] / 255) * 0.85 + (light[k * 4 + 2] / 255) * 0.25) : light[k * 4 + 3] / 255;
+      const share = strip === 'in' || strip === 'room' ? litBy(light, k) : light[k * 4 + 3] / 255;
       shade.set([tint[0] * 255, tint[1] * 255, tint[2] * 255, share * 255], k * 4);
     }
     const shape = new THREE.BufferGeometry();
@@ -204,6 +218,30 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
   for (const { x0, x1, y0, y1, z0, z1, isRoof, sides } of solids) if (isRoof && y1 - y0 < 1.5 && !sides) b.mason.cast(box(x1 - x0 + 0.1, y1 - y0, z1 - z0 + 0.1, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
   const { sights, numberOf } = sightsOf(dressed, lie);
   b.sights = sights;
+  sights.dark = { day: Array.from({ length: sights.many }, () => false), night: Array.from({ length: sights.many }, (_, k) => k === 0) };
+  for (const room of plan.rooms) {
+    if (room.openToSky) continue;
+    let [day, night, many] = [0, 0, 0];
+    for (const { material, normals, light } of dressed.rooms.get(room.id) ?? []) if (material.endsWith('floor')) for (let k = 0; k < light.length / 4; k++) {
+      if (normals[k * 4 + 1] < 100) continue;
+      day += litBy(light, k);
+      night += 1.6 * (light[k * 4 + 2] / 255);
+      many++;
+    }
+    [sights.dark.day[numberOf(room)], sights.dark.night[numberOf(room)]] = [day < DARK * many || !many, night < DARK * many || !many];
+  }
+  // Whoever goes into a dead end is to find something there.
+  const net = netOf(plan);
+  const ends = deadEndsOf(plan, net).last;
+  for (const room of plan.rooms) {
+    if (!ends.has(room.id) || ['stairTower', 'straightStair', 'stairwell', 'bridge'].includes(room.kind)) continue;
+    // Furthest from the way in.
+    const own = new Set(room.cells.map((id) => `${room.floor} ${id}`));
+    const steps = stepsIn(net, [...own].filter((place) => net.get(place)?.some((other) => !own.has(other))));
+    const far = room.cells.reduce((p, q) => ((steps.get(`${room.floor} ${q}`) ?? -1) > (steps.get(`${room.floor} ${p}`) ?? -1) ? q : p));
+    const [x, z] = to(storeys.cells.get(far)!.centre);
+    b.nooks.push({ x, y: level(room.floor), z });
+  }
   const byId = new Map(plan.rooms.map((room) => [room.id, room]));
   for (const [id, own] of dressed.rooms) {
     const room = byId.get(id);
@@ -323,6 +361,7 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
 }
 
 /** The ground of a court: paved along its walls, and with one of the gardens where there is room for one. */
+const UNDERLAP = 0.35;
 function court(b: Builder, room: Room, { storeys }: DressedCastle, { to, level }: Lie, chance: (name: string, share: number) => boolean) {
   const own = new Set(room.cells);
   const y = level(room.floor);
@@ -332,9 +371,13 @@ function court(b: Builder, room: Room, { storeys }: DressedCastle, { to, level }
   });
   const isGreen = room.cells.length > 8;
   for (const { outline, isRim } of outlines) {
-    const shape = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z))), 1).rotateX(-Math.PI / 2).translate(0, y - 0.05, 0);
+    const isGrass = isGreen && !isRim;
+    // Grass lies a hair lower than the paving, so it goes on a little way under it: or one would see between the two.
+    const [cx, cz] = [0, 1].map((n) => outline.reduce((sum, point) => sum + point[n], 0) / outline.length);
+    const grown = outline.map(([x, z]) => { const far = Math.hypot(x - cx, z - cz); const by = isGrass ? 1 + UNDERLAP / far : 1; return new THREE.Vector2(cx + (x - cx) * by, -(cz + (z - cz) * by)); });
+    const shape = new THREE.ShapeGeometry(new THREE.Shape(grown), 1).rotateX(-Math.PI / 2).translate(0, y - 0.05, 0);
     // Whichever way round its outline goes, it is seen from above.
-    b.shape(isGreen && !isRim ? 'Meadow grass' : 'Flagstone floor', shape, { tint: isGreen && !isRim ? b.grass : [1, 1, 1], shadow: false, isFlat: true, sky: 0.85 });
+    b.shape(isGrass ? 'Meadow grass' : 'Flagstone floor', shape, { tint: isGrass ? b.grass : [1, 1, 1], shadow: false, isFlat: true, sky: 0.85 });
   }
   // The largest free place in it, on a net of 1.5 metres.
   const NET = 1.5;

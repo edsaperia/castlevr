@@ -6,7 +6,7 @@ A great church and a labyrinth of halls, towers and courts round it, to explore 
 - **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
 - **Right stick:** turn, faster the further you push it.
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
-  Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
+  Keep the trigger pressed and sweep over more clouds to draw from each of them. Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
   where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the endless bridge.
 
@@ -17,7 +17,7 @@ the bridge behind you goes, nothing destroys them, and they only aim at mechs, t
 
 To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses; 1, 2 and 3 make a sentry, a click throws it, and the same key takes it back. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, its cross makes sentries (to the side, down and up), and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
 
-Clouds gather low, and most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
+Clouds hang under the ceilings of rooms, and high in the sky in the open, and are larger the higher they are. They gather most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 
 Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
 
@@ -46,7 +46,9 @@ With each castle a new land begins, to the next castle's gate. The seasons follo
 in winter; the weather changes, with mist, rain, storms (a distant thunder, never a flash) and snowfall; and another house builds in stone of its own.
 Its factions fight in their own ways too: snipers with one long shot over 200 m, short-ranged ones that dash and leap at you, swarms of small mechs, slow orbs or rockets that follow you, bombs that bounce, and so on.
 They defend their castle: some come out of its gates towards you, and others stand on its roofs, balconies and walls and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
-In its halls, courts and cellars stand factories that keep making more, each up to the size that finds its way out from there. Three bolts destroy one; those left working send mechs after you until you are at the next castle.
+Four factories stand in each castle, two of each faction, most of them in its top rooms and dead ends. Each keeps making mechs until a few of its own are about, up to the size that finds its way out from there. Three bolts destroy one; those left working send mechs after you until you are at the next castle. While you are in a castle, a shield in the faction's colours stands at the top of your view for each that still works, under a small castle that marks the way on.
+
+Small mechs are quick and fall to one bolt. Larger ones are slower and take up to five, and lose parts and catch fire on the way. Where no light gets in it is dark, and the mechs there carry torches. Treasures lie in dead ends.
 
 The longer gaps have wild country in them: woods of crooked trees, rocks, bushes and tall grass, on ground that is never the same twice, with hills, valleys,
 cliffs, giant steps, or ways side by side at different heights, and streams that find their way down over it and fall over its cliffs.

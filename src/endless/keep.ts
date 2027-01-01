@@ -204,6 +204,26 @@ export function waysIn(net: ReadonlyMap<string, readonly string[]>, starts: read
   }
 }
 
+/** The rooms that lie on no way from one place to another, so that whoever goes in has to come back out as they went, and of those the last ones, with one way in. */
+export function deadEndsOf(plan: FloorPlan, net: ReadonlyMap<string, readonly string[]>): { dead: Set<string>; last: Set<string>; roomAt: Map<string, string>; beside: Map<string, Set<string>> } {
+  const roomAt = new Map<string, string>();
+  for (const { id, cells, floor, floorsHigh } of plan.rooms) for (const cell of cells) for (let k = 0; k < floorsHigh; k++) roomAt.set(`${floor + k} ${cell}`, id);
+  const OUT = 'out';
+  const beside = new Map<string, Set<string>>([[OUT, new Set()], ...plan.rooms.map(({ id }): [string, Set<string>] => [id, new Set()])]);
+  const link = (a: string, b: string) => { for (const [p, q] of [[a, b], [b, a]]) { const own = beside.get(p); if (own) own.add(q); else beside.set(p, new Set([q])); } };
+  for (const [place, next] of net) for (const other of next) { const [a, b] = [roomAt.get(place) ?? place, roomAt.get(other) ?? other]; if (a !== b) link(a, b); }
+  for (const { floor, cell } of plan.gates) { const room = roomAt.get(`${floor} ${cell}`); if (room) link(room, OUT); }
+  const left = new Map([...beside].map(([id, others]) => [id, new Set(others)]));
+  const dead = new Set<string>();
+  const queue = [...left.keys()].filter((id) => id !== OUT && left.get(id)!.size < 2);
+  for (const id of queue) {
+    if (dead.has(id)) continue;
+    dead.add(id);
+    for (const other of left.get(id)!) { const own = left.get(other)!; own.delete(id); if (other !== OUT && own.size < 2) queue.push(other); }
+  }
+  return { dead, last: new Set([...dead].filter((id) => beside.get(id)!.size === 1)), roomAt, beside };
+}
+
 /** How many ways through that share no place there are to be. */
 const WAYS = 3;
 const isShut = ({ kind }: Room) => NO_DOORS.has(kind) && kind !== 'wallWalk';
@@ -245,6 +265,18 @@ function withDoors(plan: FloorPlan, starts: readonly string[], ends: ReadonlySet
     if (ways === WAYS) break;
     const more = could.find(({ opening }) => { const [a, b] = placesOf(opening); return near.has(a) !== near.has(b) && !added.includes(opening); });
     if (!more || n > 15) { if (ways >= least) break; return undefined; }
+    add(more.opening);
+  }
+  // And a second way out of wherever there is but one, if there is anything behind its walls.
+  for (;;) {
+    const { dead, last, roomAt, beside } = deadEndsOf(plan, net);
+    const more = could.find(({ opening }) => {
+      if (added.includes(opening)) return false;
+      const [a, b] = placesOf(opening);
+      const [p, q] = [roomAt.get(a)!, roomAt.get(b)!];
+      return (last.has(p) || last.has(q) || (dead.has(p) && dead.has(q))) && !beside.get(p)!.has(q) && (steps.has(a) || steps.has(b));
+    });
+    if (!more) break;
     add(more.opening);
   }
   return { ...plan, openings: [...plan.openings, ...added] };

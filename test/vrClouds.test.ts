@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../src/rng';
 import { isSolid, SPOTS, spotBy, stepsFrom } from '../src/maze/space';
-import { CLOUDS, createClouds, DRAINS } from '../src/vr/clouds';
+import { CLOUDS, createClouds, DRAINS, isApart, type Gap } from '../src/vr/clouds';
 import { COMES_BACK, createHaunts, FRESH } from '../src/vr/haunts';
 
 const anywhere = (seed: number) => {
   const rng = createRng(seed);
-  return createClouds(rng, () => ({ x: rng() * 30, y: 9, z: rng() * 30 }));
+  return createClouds(rng, () => ({ x: rng() * 30, y: 9, z: rng() * 30, size: 1 }));
 };
 const passing = (clouds: ReturnType<typeof createClouds>, seconds: number) => { for (let i = 0; i < seconds * 20; i++) clouds.pass(0.05); };
 const isThere = ({ state }: { state: string }) => state !== 'gone';
@@ -54,29 +54,37 @@ describe('where clouds gather', () => {
     for (let t = 0; t < seconds; t += 0.5) {
       haunts.pass(0.5);
       const at = haunts.placeOne(player, []);
-      if (!at || Math.hypot(at.x - player.x, at.z - player.z) > 12) continue;
+      if (!at || Math.hypot(at.x - player.x, at.z - player.z) > 16) continue;
       expect(isSolid(at.x, at.y, at.z, 0.5)).toBe(false);
       haunts.take(at);
       many++;
     }
     return many;
   };
-  it('is low over a floor near the player, on whatever level they are', () => {
+  it('is under the ceiling or high in the sky, larger the higher it is, and never over another', () => {
     for (const player of [{ x: 0, y: 1.6, z: -20 }, { x: -36, y: 7.6, z: -24 }, { x: -24, y: 13.6, z: -24 }, { x: 48, y: 1.6, z: 42 }]) {
       const haunts = createHaunts(createRng(3), floors, isSolid);
-      const found: typeof start[] = [];
+      const found: Gap[] = [];
       for (let k = 0; k < 400 && found.length < 24; k++) {
         const at = haunts.placeOne(player, found);
         if (at) found.push(at);
       }
       expect(found.length).toBeGreaterThan(17);
-      for (const at of found) expect(floors.some((floor) => floor.x === at.x && floor.z === at.z && at.y - floor.y < 4.4 && at.y - floor.y > 2.6)).toBe(true);
+      found.forEach((at, k) => {
+        expect(isApart(at, found.slice(0, k))).toBe(true);
+        const highs = floors.filter((floor) => floor.x === at.x && floor.z === at.z && floor.y < at.y).map(({ y }) => at.y - y);
+        // Either there is a ceiling right over it, or none at all for a long way.
+        const isNear = (up: number) => isSolid(at.x, at.y + up, at.z, 0.1);
+        const isUnderCeiling = Array.from({ length: 12 }, (_, n) => at.size * 0.5 + n * 0.1).some(isNear);
+        expect(isUnderCeiling || highs.some((high) => high >= 14)).toBe(true);
+        expect(highs.some((high) => at.size <= 0.31 + 0.2 * high)).toBe(true);
+      });
     }
   });
   it('runs dry where the player takes them, and not elsewhere', () => {
     const haunts = createHaunts(createRng(4), floors, isSolid);
     const here = { x: 0, y: 1.6, z: -20 };
-    const first = harvest(haunts, here, 60);
+    const first = harvest(haunts, here, 200);
     const later = harvest(haunts, here, 60);
     expect(first).toBeGreaterThan(FRESH * 2);
     expect(later).toBeLessThan(first / 2);

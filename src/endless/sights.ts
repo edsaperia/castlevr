@@ -14,6 +14,8 @@ export interface Sights {
   cells: { outline: number[]; rooms: number[] }[];
   /** How high the lowest floor is. */
   lowest: number;
+  /** Of each room whether little light gets there by day, and by night. */
+  dark?: { day: boolean[]; night: boolean[] };
   /** A way to see from one room into another: between two places, or up and down a stair, all round a place. */
   ways: { rooms: [number, number]; x0: number; z0: number; x1: number; z1: number; isStair: boolean }[];
 }
@@ -68,6 +70,12 @@ const isIn = (outline: readonly number[], x: number, z: number) => {
   for (let k = 0, n = outline.length - 2; k < outline.length; n = k, k += 2) if ((outline[k + 1] > z) !== (outline[n + 1] > z) && x < ((outline[n] - outline[k]) * (z - outline[k + 1])) / (outline[n + 1] - outline[k + 1]) + outline[k]) isInside = !isInside;
   return isInside;
 };
+
+/** The room that a place is in, in metres from where the section starts, or the open. */
+export function roomAt({ cells, lowest }: Sights, x: number, y: number, z: number): number {
+  const room = cells.find(({ outline }) => isIn(outline, x, z))?.rooms[Math.floor((y - lowest) / RISE)] ?? OUTDOORS;
+  return room === NONE ? OUTDOORS : room;
+}
 
 /** Looks about in one castle: it gives for each room whether it can be seen, from a place in metres from where the section starts. */
 export function createLooker({ many, cells, lowest, ways }: Sights) {

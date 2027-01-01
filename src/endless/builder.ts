@@ -68,6 +68,8 @@ export class Builder {
   sights?: Sights;
   readonly groups = new Map<string, number[]>();
   readonly flames: Flame[] = [];
+  /** Dead ends, where there is to be something. */
+  readonly nooks: { x: number; y: number; z: number }[] = [];
   readonly flowers: THREE.BufferGeometry[] = [];
   readonly waters: THREE.BufferGeometry[] = [];
   /** Panes and banners, in grid units, with their pictures. */
@@ -123,8 +125,8 @@ export class Builder {
     this.shape(name, shape, { tint, sky, shadow: y > 0.5, isFlat: true });
     this.solid(x, z, wide(area), deep(area), -THICK, y);
     // It goes further on into the next section, whose floor is as high.
-    const [near, far] = [area.z1 > -0.01 ? 0.3 : 0.02, area.z0 < 0.01 - this.long ? 0.3 : 0.02];
-    this.shape(name, new THREE.PlaneGeometry(wide(area) + 0.04, deep(area) + near + far).rotateX(-Math.PI / 2).translate(x, y - 0.012, z + (near - far) / 2), { tint, sky, shadow: false, isFlat: true });
+    const [near, far] = [area.z1 > -0.01 ? 0.3 : 0.05, area.z0 < 0.01 - this.long ? 0.3 : 0.05];
+    this.shape(name, new THREE.PlaneGeometry(wide(area) + 0.1, deep(area) + near + far).rotateX(-Math.PI / 2).translate(x, y - 0.012, z + (near - far) / 2), { tint, sky, shadow: false, isFlat: true });
   }
   /** Steps that rise towards `way`, from the middle of their run. */
   stairs(x: number, z: number, way: Way, broad: number, run: number, y0: number, y1: number) {

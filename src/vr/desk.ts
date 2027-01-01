@@ -82,6 +82,7 @@ export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveC
     if (made) make(made[1]);
     const hand = PAD.triggers.findIndex(isNew);
     const isChoosing = isStill && isNew(PAD.choose);
+    PAD.triggers.forEach((k, n) => { if (pressed.has(k) && !now.has(k)) tell(hands[n], { type: 'selectend' }); });
     pressed = now;
     if (isPausing) {
       // The mouse is let go for the board, and that pauses.
@@ -123,6 +124,10 @@ export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveC
       point(event);
     }
     tell(hand, { type: 'selectstart' });
+  });
+  window.addEventListener('mouseup', ({ button }) => {
+    const hand = button === 0 ? hands[0] : button === 2 ? hands[1] : undefined;
+    if (isOn && hand) tell(hand, { type: 'selectend' });
   });
   canvas.addEventListener('contextmenu', (event) => { if (isOn) event.preventDefault(); });
   window.addEventListener('keydown', ({ code, repeat }) => {

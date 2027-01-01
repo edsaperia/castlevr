@@ -38,6 +38,15 @@ describe('a castle', () => {
       return { came, behind, made };
     };
     const inside = standBy(startOf(1, first) - 20);
+    // Left alone they come to a number, and then no more do until some are gone.
+    let most = 0;
+    for (let k = 0; k < 90 * 20; k++) {
+      pass(1 / 20, { ...inside, eye: { ...inside.eye, y: 500 } });
+      while (takeMade());
+      for (const one of works) most = Math.max(most, foes.filter(({ state, made }) => state !== 'none' && made === one.key).length);
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(4);
     run(inside, 90);
     expect(guardsOf(1)).toBe(0);
     // Its guards are gone, and still they come.

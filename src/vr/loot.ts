@@ -20,7 +20,9 @@ export interface Piece { kind: number; at: Place; /** Seconds that it has been t
 /** What a hoard is drawn from. */
 export interface Loot { pieces: readonly Piece[]; found(): number; pass(seconds: number, player: Place): Piece | undefined }
 /** The most pieces that any has at a time. */
-const SHOWS = 16;
+const SHOWS = 32;
+/** And from how far off, along and up or down. */
+const SEEN = { far: 45, high: 8 };
 
 export function createLoot(rng: Rng, kinds: number, start: Place): Loot {
   const steps = stepsFrom(spotBy(start), -1);
@@ -152,8 +154,10 @@ export function createHoard(glows: Glows, sounds: Sounds, head: THREE.Object3D, 
         shown = -1.8;
         sounds.play('found', 0.8);
       }
+      // A castle has many, and only those near by can be seen.
+      const near = loot.pieces.filter(({ at: { x, y, z } }) => !player || (Math.hypot(x - player.x, z - player.z) < SEEN.far && Math.abs(y - player.y) < SEEN.high));
       meshes.forEach((mesh, k) => {
-        const own = loot.pieces[k];
+        const own = near[k];
         // Those that are not there are drawn for a while at first, too small to see, so that nothing is built as they come.
         mesh.visible = !!own || time < 3 || (k === meshes.length - 1 && !!taken);
         if (!own) {

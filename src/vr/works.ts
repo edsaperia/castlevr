@@ -5,6 +5,8 @@ import { WORKS } from '../endless/settings';
 import type { Place, Works } from '../maze/walking';
 import { metres } from '../scale';
 import type { Glows } from './glows';
+import type { MechPaint } from '../mechs/models';
+import { shieldMaterial, shieldOf, shieldShape } from './shields';
 
 /** The most that stand at a time: those of three castles. */
 const SHOWS = 12;
@@ -69,11 +71,20 @@ export function createWorksShown(glows: Glows) {
   const object = new THREE.Group();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const [whole, broken] = [machine(false), machine(true)];
+  const plaque = shieldShape(metres(1.5));
+  const shields: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   const meshes = Array.from({ length: SHOWS }, () => {
     const mesh = new THREE.Mesh(whole, material);
     // Always drawn, too small to see, for nothing to be built as the first comes near.
     mesh.scale.setScalar(1e-4);
     object.add(mesh);
+    // Whose it is, over its mouth.
+    const shield = new THREE.Mesh(plaque, shieldMaterial(false));
+    shield.position.set(0, metres(4.05), metres(WORKS.deep / 2 + 0.32));
+    shield.material.color.setScalar(0.8);
+    shield.frustumCulled = false;
+    mesh.add(shield);
+    shields.push(shield);
     return mesh;
   });
   meshes[0].frustumCulled = false;
@@ -93,7 +104,7 @@ export function createWorksShown(glows: Glows) {
       const one = all.find((other) => other.key === key);
       return one && mouthOf(one, WORKS.deep / 2, 1.5).clone();
     },
-    draw(seconds: number, all: readonly Works[], leftOf: (key: string) => number, isFriendly: boolean) {
+    draw(seconds: number, all: readonly Works[], leftOf: (key: string) => number, isFriendly: boolean, paintAt?: (at: Place, which: 0 | 1) => MechPaint | undefined) {
       time += seconds;
       for (const ages of [opened, jolted, burnt]) for (const [key, age] of ages) ages.set(key, age + seconds);
       meshes.forEach((mesh, k) => {
@@ -104,6 +115,9 @@ export function createWorksShown(glows: Glows) {
         const { x, y, z } = own.at as Place;
         const jolt = Math.max(0, 1 - (jolted.get(own.key) ?? 9) / 0.4);
         mesh.geometry = left > 0 ? whole : broken;
+        const faction = paintAt?.(own.at, own.which);
+        shields[k].visible = left > 0 && !!faction;
+        if (faction) shields[k].material.map = shieldOf(faction);
         mesh.position.set(metres(x), metres(y), metres(z));
         mesh.rotation.set(0, own.turn, 0.03 * jolt * Math.sin(time * 40));
         mesh.scale.setScalar(1);
