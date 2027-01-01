@@ -36,6 +36,7 @@ import { createHunt, type Hunt } from './hunt';
 import { createHaunts } from './haunts';
 import { createLamps, type LampSite } from './lamps';
 import { createHoard, type Hoard } from './loot';
+import { createDesk } from './desk';
 import { createMenu, wantsPause } from './menu';
 import { createSounds } from './sounds';
 import { hourAfter, stepOf, turnOf } from './steps';
@@ -44,6 +45,8 @@ import { createStorm, type Storm } from './storm';
 export interface VrChurch {
   /** Enters VR, or says that there is none. */
   button: HTMLElement;
+  /** Plays without a headset, with the mouse and keys. It has to be a click that asks for it. */
+  playHere(): void;
   /** The player's place in the church, in grid units; the headset moves about within it, in metres. */
   rig: THREE.Object3D;
   hour(): number;
@@ -423,6 +426,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     }
     storm.hold(isPaused);
     sounds.hush(isPaused);
+    if (!isPaused && desk.isOn()) desk.grab();
   }
   const menu = createMenu([
     { says: () => 'Resume', choose: () => pause(false) },
@@ -464,6 +468,8 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     menu.arm(controller);
     rig.add(controller);
   }
+  const desk = createDesk(canvas, camera, [0, 1].map((k) => renderer.xr.getController(k)), (isPaused) => { if (isPaused !== menu.isOpen()) pause(isPaused); });
+  const isPlaying = () => renderer.xr.isPresenting || desk.isOn();
   // A thumbstick is the third and fourth of the standard axes; the first two are a touchpad's.
   const stickOf = (hand: XRHandedness) => ({ x: sticks[hand]?.axes[2] ?? 0, y: sticks[hand]?.axes[3] ?? 0 });
 
@@ -572,6 +578,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   }
   new ResizeObserver(resize).observe(canvas);
   renderer.xr.addEventListener('sessionstart', () => {
+    if (desk.isOn()) {
+      desk.leave();
+      pause(false);
+    }
     sounds.wake();
     hoard.tell('Press A, B, X or Y to pause', 'and to make the mechs friendly, hostile or gone');
   });
@@ -620,9 +630,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const isAway = isPaused || trip?.phase === 'away' || trip?.phase === 'out';
     const passed = isPaused ? 0 : frame;
     seconds += passed;
-    if (renderer.xr.isPresenting) {
+    const looked = desk.isOn() ? desk.look(isPaused) : 0;
+    if (isPlaying()) {
       walk(isAway && !fall ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
-      const side = turnOf(stickOf('right').x, isAway ? 0 : frame);
+      const side = turnOf(stickOf('right').x, isAway ? 0 : frame) + (isAway ? 0 : looked);
       if (side) turn(side);
     }
     hour = hourAfter(hour, passed);
@@ -668,10 +679,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     Object.assign(head, { x: eye.x, y: eye.y, z: eye.z });
     // The mechs come only once the player is in here.
     const player = { eye: { x: eye.x, y: eye.y, z: eye.z }, floor: place.y, look: { x: ahead.x, y: ahead.y, z: ahead.z } };
-    hunt.draw(passed, renderer.xr.isPresenting && mood !== 'off' && !trip ? player : undefined, storm.shake);
+    hunt.draw(passed, isPlaying() && mood !== 'off' && !trip ? player : undefined, storm.shake);
     const unit = renderer.xr.isPresenting ? METRES_PER_UNIT : 1;
     passWeather(passed, unit);
-    hoard.draw(passed, renderer.xr.isPresenting ? { x: eye.x, y: place.y, z: eye.z } : undefined);
+    hoard.draw(passed, isPlaying() ? { x: eye.x, y: place.y, z: eye.z } : undefined);
     lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
     haunts.pass(passed);
     storm.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8, unit);
@@ -687,7 +698,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   if (wanted.width) bridgeWidth = fitWidth(wanted.width);
   if (wanted.onBridge) toBridge(bridgeWidth, false);
 
-  return { button: VRButton.createButton(renderer), rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {
+  /** Starts without a headset, with the mouse and keys. */
+  function playHere() {
+    sounds.wake();
+    desk.grab();
+    hoard.tell('Press Esc to pause', 'and to make the mechs friendly, hostile or gone');
+  }
+
+  return { button: VRButton.createButton(renderer), playHere, rig, hour: () => hour, renderer, storm, hunt, hoard, place, menu, scenery, bakeSight: (part, parts) => bakeSight(renderer, scenery, { x: 0, y: 0, z: -9 }, part, parts), look: sight.look, goTo, bridge, travel(to) {
     if (to === 'castle') toCastle();
     else toBridge(bridgeWidth, false);
   } };

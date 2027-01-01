@@ -7,5 +7,6 @@ const asked = new URLSearchParams(location.search);
 const number = (name: string) => (asked.get(name) ? Number(asked.get(name)) || undefined : undefined);
 const view = createVrChurch(document.querySelector<HTMLCanvasElement>('#view')!, createMaterialLibrary(1), await loadMechs(), { width: number('width'), seed: number('seed'), from: number('from'), onBridge: asked.has('bridge'), spot: asked.get('spot') ?? undefined });
 document.body.append(view.button);
+document.querySelector<HTMLButtonElement>('#here')!.addEventListener('click', view.playHere);
 // For checking, from the browser's console or a script.
 Object.assign(window, { vrChurch: view });

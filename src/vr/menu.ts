@@ -1,6 +1,7 @@
 // The pause: a board that hangs before the player, with buttons to point at.
 import * as THREE from 'three';
 import { metres } from '../scale';
+import { aimOf } from './desk';
 
 const [WIDE, HIGH] = [1.5, 1.56];
 const PIXELS = 640;
@@ -81,8 +82,8 @@ export function createMenu(choices: readonly MenuChoice[], note: () => string, n
   const [from, way, at, turn, local] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Matrix4()];
   /** Where a hand points at the board, in its own space, or nothing. */
   function aimed(hand: THREE.Object3D): THREE.Vector3 | undefined {
-    hand.getWorldPosition(from).applyMatrix4(local.copy(board.matrixWorld).invert());
-    way.set(0, 0, -1).applyQuaternion(hand.getWorldQuaternion(turn)).transformDirection(local);
+    aimOf(hand).getWorldPosition(from).applyMatrix4(local.copy(board.matrixWorld).invert());
+    way.set(0, 0, -1).applyQuaternion(aimOf(hand).getWorldQuaternion(turn)).transformDirection(local);
     if (from.z <= 0 || way.z >= -1e-3) return undefined;
     at.copy(from).addScaledVector(way, -from.z / way.z);
     return Math.abs(at.x) < metres(WIDE) / 2 && Math.abs(at.y) < metres(HIGH) / 2 ? at : undefined;

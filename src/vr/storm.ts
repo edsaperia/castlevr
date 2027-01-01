@@ -1,6 +1,7 @@
 // What is seen, heard and felt of the lightning: a hand that points at a cloud draws it out, and one that points anywhere else lets it
 // go there.
 import * as THREE from 'three';
+import { aimOf } from './desk';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng } from '../rng';
 import { METRES_PER_UNIT, metres } from '../scale';
@@ -150,8 +151,8 @@ export function createStorm({ placeOne, taken, isLost, canSee, strikes, glows, s
   /** The point of a hand's crystal, where all that it does starts and ends. */
   const tipOf = ({ pointer }: Hand, to: THREE.Vector3) => pointer.localToWorld(to.set(0, 0, -TIP));
   const aim = ({ pointer }: Hand) => {
-    pointer.getWorldPosition(from);
-    pointer.getWorldDirection(pointing).negate();
+    aimOf(pointer).getWorldPosition(from);
+    aimOf(pointer).getWorldDirection(pointing).negate();
   };
   function pointedAt(hand: Hand): Cloud | undefined {
     aim(hand);
