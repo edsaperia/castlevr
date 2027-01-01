@@ -23310,7 +23310,27 @@ var Dresser = class {
 				const isTop = !this.wallsGoOn(floor + 1, at) && !isBuilt(this.storeys.at(floor + 1, cell.id));
 				const isHanging = floor > 1 && !hasPier([...this.wallsBelow.get(pointKey(at)) ?? []]);
 				pier(maker, "Carved stone", corner, base, [...isHanging ? [[0, 0]] : [], ...plainPier(PIER, floor === 1 ? -this.wallFootAt(at) : 0, FLOOR$3, isTop)]);
-			} else if (last !== "wall" && next !== "wall" && (last !== "clear" || next !== "clear") && (last === "clear" || next === "clear" || angle > Math.PI + .1)) pier(maker, "Carved stone", corner, base, plainPier(.15, 0, .7, true));
+			} else if (last !== "wall" && next !== "wall" && (last !== "clear" || next !== "clear") && (last === "clear" || next === "clear" || angle > Math.PI + .1)) {
+				const isLow = (kind) => kind !== "clear" && kind !== "wall";
+				const [px, py] = [[sides[before], last], [sides[i], next]].reduce(([x, y], [side, kind]) => {
+					if (!isLow(kind)) return [x, y];
+					const [dx, dy] = [side.to[0] - side.from[0], side.to[1] - side.from[1]];
+					const long = Math.hypot(dx, dy);
+					return [x - dy / long * .11, y + dx / long * .11];
+				}, [at[0], at[1]]);
+				const posts = this.posts ??= /* @__PURE__ */ new Set();
+				const name = [
+					floor,
+					Math.round(px * 50),
+					Math.round(py * 50)
+				].join();
+				if (!posts.has(name)) pier(maker, "Carved stone", {
+					at: [px, py],
+					from: 0,
+					to: 2 * Math.PI
+				}, base, plainPier(.105, 0, .7, true));
+				posts.add(name);
+			}
 		});
 	}
 	wallsBelow = /* @__PURE__ */ new Map();

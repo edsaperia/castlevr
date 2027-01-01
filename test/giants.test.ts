@@ -14,19 +14,22 @@ it('has a giant waiting in the halls of a castle, where there is room for it, an
     const gate = Array.from({ length: 9 }, (_, k) => k).find((k) => castlePart(seed, k) === 0)!;
     for (const one of sections(seed, 84, gate - 1, 3)) add.call({ remove }, one);
     const { x, y, z } = entryOf(gate);
-    const all = createFoes(createRng(seed), KINDS);
-    all.enter({ ...world, tallest: () => 9 }, () => USUAL_WAYS);
-    for (let k = 0; k < 20 * 30; k++) {
-      all.pass(1 / 30, { eye: { x, y: y + 1.63, z }, floor: y, look: { x: 0, y: 0, z: -1 } });
-      const giants = all.foes.filter((foe) => foe.state === 'walking' && foe.hall !== undefined);
-      expect(giants.length).toBeLessThanOrEqual(1);
-      if (!giants[0] || waited.some((one) => one.startsWith(`${seed} `))) continue;
-      const [giant] = giants;
-      waited.push(`${seed} ${giant.height.toFixed(1)}`);
-      expect(world.spots[giant.to].size).toBeGreaterThanOrEqual(sizeOf(giant, KINDS));
-      expect(giant.at.z).toBeLessThan(startOf(seed, gate));
+    // Which giant it is the dice say, so they are thrown a few times.
+    for (let dice = 0; dice < 6; dice++) {
+      const all = createFoes(createRng(seed + 10 * dice), KINDS);
+      all.enter({ ...world, tallest: () => 9 }, () => USUAL_WAYS);
+      for (let k = 0; k < 20 * 10; k++) {
+        all.pass(1 / 10, { eye: { x, y: y + 1.63, z }, floor: y, look: { x: 0, y: 0, z: -1 } });
+        const giants = all.foes.filter((foe) => foe.state === 'walking' && foe.hall !== undefined);
+        expect(giants.length).toBeLessThanOrEqual(1);
+        if (!giants[0] || waited.some((one) => one.startsWith(`${seed}/${dice} `))) continue;
+        const [giant] = giants;
+        waited.push(`${seed}/${dice} ${giant.height.toFixed(1)}`);
+        expect(world.spots[giant.to].size).toBeGreaterThanOrEqual(sizeOf(giant, KINDS));
+        expect(giant.at.z).toBeLessThan(startOf(seed, gate));
+      }
     }
   }
-  expect(waited.length, waited.join()).toBe(3);
+  expect(waited.length, waited.join()).toBe(18);
   expect(Math.max(...waited.map((one) => Number(one.split(' ')[1])))).toBeGreaterThan(8);
 }, 180_000);

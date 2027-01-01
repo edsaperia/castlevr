@@ -18,7 +18,7 @@ import { FORE, layoutOf, RISE } from './layout';
 import { TALL, WINDOWS, type Spot2 } from './pictures';
 import { KINDS, LEAST } from './places';
 import { sightsOf } from './sights';
-import { stitch } from './stitch';
+import { frontSteps, stitch } from './stitch';
 
 /** How far under the lowest floor the water is, and its bed. */
 const WATER = 3;
@@ -56,7 +56,10 @@ export function wingsOf(keep: Keep, long: number, end: 0 | 1): Wing[] {
 /** A castle without cracks between its stones. */
 function stitched(dressed: DressedCastle): DressedCastle {
   const lists = [...dressed.rooms.values(), ...dressed.outside];
-  const whole = stitch(lists.flat());
+  const { plan, cells } = dressed.storeys;
+  // The ground of the courts is made here, a little lower than the floors beside it.
+  const courts = plan.rooms.filter(({ kind, floor }) => kind === 'courtyard' && floor === 1).flatMap((room) => room.cells.flatMap((id) => cells.get(id)!.sides.map(({ from, to }) => ({ from: [from[0], -from[1]] as const, to: [to[0], -to[1]] as const, y: -0.05 / UNIT }))));
+  const whole = stitch(frontSteps(lists.flat(), courts));
   let from = 0;
   const own = lists.map((list) => whole.slice(from, from += list.length));
   return { ...dressed, rooms: new Map([...dressed.rooms.keys()].map((id, k) => [id, own[k]])), outside: own.slice(dressed.rooms.size) };

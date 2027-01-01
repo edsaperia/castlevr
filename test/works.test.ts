@@ -46,7 +46,13 @@ describe('a castle', () => {
       for (const one of works) most = Math.max(most, foes.filter(({ state, made }) => state !== 'none' && made === one.key).length);
     }
     expect(most).toBeGreaterThan(0);
-    expect(most).toBeLessThanOrEqual(4);
+    expect(most).toBeLessThanOrEqual(3);
+    // Deep in there they come from behind too, and are not lost at once.
+    const deep = standBy(startOf(1, first + parts) + 14);
+    for (let k = 0; k < 40 * 20; k++) pass(1 / 20, deep);
+    expect(foes.some(({ state, made, at }) => state === 'walking' && made !== undefined && at.z > deep.eye.z)).toBe(true);
+    while (takeMade());
+    for (const foe of foes) if (foe.state === 'walking') breakUp(foe, { x: 0, y: 0, z: 1 });
     run(inside, 90);
     expect(guardsOf(1)).toBe(0);
     // Its guards are gone, and still they come.

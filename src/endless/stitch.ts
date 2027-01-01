@@ -8,6 +8,61 @@ const NEAR = 0.0015;
 const CELL = 0.5;
 const key = (x: number, y: number, z: number) => (x + 2048) * 4096 * 4096 + (y + 2048) * 4096 + z + 2048;
 
+/** Floors that meet with a step no higher than this have nothing before it over there. */
+const SLIGHT = 0.05;
+/** The edge of a floor that is made elsewhere, from one end to the other, at a height. */
+export interface Rim { from: readonly [number, number]; to: readonly [number, number]; y: number }
+
+/** Puts a front on each slight step between two floors, for one would see in under the higher one. `others` are lower floors that are not among the meshes. */
+export function frontSteps(meshes: readonly MeshData[], others: readonly Rim[] = []): MeshData[] {
+  const round = (value: number) => Math.round(value * 200);
+  const nameOf = (ax: number, az: number, bx: number, bz: number) => { const [a, b] = [`${round(ax)},${round(az)}`, `${round(bx)},${round(bz)}`]; return a < b ? `${a} ${b}` : `${b} ${a}`; };
+  const heights = new Map<string, number[]>();
+  const add = (name: string, y: number) => { const own = heights.get(name); if (own) own.push(y); else heights.set(name, [y]); };
+  for (const { from, to, y } of others) add(nameOf(from[0], from[1], to[0], to[1]), y);
+  const floors = meshes.map((mesh) => {
+    const { material, positions: p, normals, index } = mesh;
+    const edges: { a: number; b: number; name: string }[] = [];
+    if (material.endsWith('floor')) for (let k = 0; k < index.length; k += 3) {
+      const own = [index[k], index[k + 1], index[k + 2]];
+      if (own.some((n) => normals[n * 4 + 1] < 120)) continue;
+      own.forEach((a, n) => {
+        const b = own[(n + 1) % 3];
+        const name = nameOf(p[a * 3], p[a * 3 + 2], p[b * 3], p[b * 3 + 2]);
+        add(name, p[a * 3 + 1]);
+        edges.push({ a, b, name });
+      });
+    }
+    return edges;
+  });
+  return meshes.map((mesh, which) => {
+    const { positions: p, normals, uvs, light, index } = mesh;
+    const steps = floors[which].flatMap(({ a, b, name }) => {
+      const y = p[a * 3 + 1];
+      const lower = heights.get(name)!.filter((other) => other < y - 1e-3 && other > y - SLIGHT);
+      return lower.length ? [{ a, b, down: y - Math.max(...lower) + 0.002 }] : [];
+    });
+    if (!steps.length) return mesh;
+    const many = p.length / 3;
+    const more = { positions: [...p], normals: [...normals], uvs: [...uvs], light: [...light], index: [...index] };
+    steps.forEach(({ a, b, down }, k) => {
+      const [dx, dz] = [p[b * 3] - p[a * 3], p[b * 3 + 2] - p[a * 3 + 2]];
+      const long = Math.hypot(dx, dz);
+      // The way round is against the clock as seen from above, so outwards is on the right of it.
+      const out = [Math.round((-dz / long) * 127), 0, Math.round((dx / long) * 127), 0];
+      for (const [n, low] of [[a, 0], [b, 0], [a, down], [b, down]]) {
+        more.positions.push(p[n * 3], p[n * 3 + 1] - low, p[n * 3 + 2]);
+        more.normals.push(...out);
+        more.uvs.push(uvs[n * 2] + low, uvs[n * 2 + 1] + low);
+        more.light.push(...light.subarray(n * 4, n * 4 + 4));
+      }
+      const from = many + k * 4;
+      more.index.push(from, from + 2, from + 3, from, from + 3, from + 1);
+    });
+    return { ...mesh, positions: Float32Array.from(more.positions), normals: Int8Array.from(more.normals), uvs: Float32Array.from(more.uvs), light: Uint8Array.from(more.light), index: Uint32Array.from(more.index) };
+  });
+}
+
 const isBroad = ({ material }: MeshData) => material === 'Ashlar wall' || material.endsWith('floor');
 
 export function stitch(meshes: readonly MeshData[]): MeshData[] {

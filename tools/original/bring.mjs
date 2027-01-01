@@ -31,7 +31,8 @@ const lists = {
       const code = readFileSync(path, 'utf8');
       if (!GATES[0].test(code)) throw new Error('The light through the gates is made some other way now.');
       if (!BOARDS[0].test(code)) throw new Error('Doors that lead nowhere are made some other way now.');
-      return code.replace(...GATES).replace(...BOARDS);
+      if (!code.includes(POST[0])) throw new Error('The posts of low walls are made some other way now.');
+      return code.replace(...GATES).replace(...BOARDS).replace(POST[0], () => POST[1]);
     }
     if (path.endsWith('/architecture/planCells.ts')) {
       const code = readFileSync(path, 'utf8');
@@ -50,6 +51,21 @@ const lists = {
 const GATES = [/for \(const \{ cell \} of this\.plan\.gates\) \{([\s\S]*?)isGate\(1, side\)\)!?;([\s\S]*?)at\(1, cell\)([\s\S]*?)gateSide, 0, 1\.7/, 'for (const { cell, floor } of this.plan.gates) {$1isGate(floor, side))!;$2at(floor, cell)$3gateSide, (floor - 1) * FLOOR, (floor - 1) * FLOOR + 1.7'];
 /** What is behind the planks of doors that lead nowhere, which are not here: it is boarded up itself. */
 const BOARDS = [/(blindBack\(maker: [\s\S]*?panel\(maker, )'Wrought iron'/, "$1'Rough timber'"];
+/**
+ * A post where low walls end or turn is made over there by the cells that have the corner, each its own share. At the edge of a castle that is
+ * half a post, cut off flat and hollow, with its cap like a splinter over the wall. Here it is a whole one, a little smaller, just inside.
+ */
+const POST = ["pier(maker, 'Carved stone', corner, base, plainPier(0.15, 0, 0.7, true));", `const isLow = (kind: string) => kind !== 'clear' && kind !== 'wall';
+        const [px, py] = [[sides[before], last], [sides[i], next]].reduce(([x, y], [side, kind]: any) => {
+          if (!isLow(kind)) return [x, y];
+          const [dx, dy] = [side.to[0] - side.from[0], side.to[1] - side.from[1]];
+          const long = Math.hypot(dx, dy);
+          return [x - (dy / long) * 0.11, y + (dx / long) * 0.11];
+        }, [at[0], at[1]]);
+        const posts = ((this as any).posts ??= new Set<string>());
+        const name = [floor, Math.round(px * 50), Math.round(py * 50)].join();
+        if (!posts.has(name)) pier(maker, 'Carved stone', { at: [px, py], from: 0, to: 2 * Math.PI }, base, plainPier(0.105, 0, 0.7, true));
+        posts.add(name);`];
 /** Hundreds of plans are tried for a castle, and most of their cells have the very same ones round them as in the last: their sides are kept. */
 const SIDES = [
   ['export function planCellsOf', `const keptSides = new Map<string, readonly Side[]>();

@@ -22,6 +22,8 @@ const OOFS = 1;
 const AWWS = 1.7;
 /** Seconds until all of a mech is sent to the graphics card. */
 const SENT_IN = 3;
+/** The cosine of how far round from where the player looks one is behind them: further than any headset shows. */
+const BEHIND = Math.cos((85 * Math.PI) / 180);
 /** Steps are heard close by, and hardly from where a mech likes to stand. */
 const STEPS_FALL = [5, 2] as const;
 const PINK = new THREE.Color(1, 0.25, 0.5);
@@ -410,6 +412,12 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           mesh.scale.setScalar(1e-5);
           shadow.scale.setScalar(1e-5);
           continue;
+        }
+        // Nobody sees one that is well behind them.
+        if (player && own.shownFor >= SENT_IN) {
+          const [x, y, z] = [foe.at.x - player.eye.x, foe.at.y + foe.height / 2 - player.eye.y, foe.at.z - player.eye.z];
+          const far = Math.hypot(x, y, z);
+          if (far > 6 + foe.height && x * player.look.x + y * player.look.y + z * player.look.z < BEHIND * far) mesh.visible = shadow.visible = false;
         }
         const half = metres(foe.height * models[foe.kind].across * 0.6);
         shadow.position.set(metres(foe.at.x), metres(foe.at.y + foe.below) + 0.02, metres(foe.at.z));
