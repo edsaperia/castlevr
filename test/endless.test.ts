@@ -88,6 +88,8 @@ describe('the endless bridge', () => {
   });
   it('goes up and down, has castles on several levels, and has some that one leaves by another storey than one came in by', () => {
     const [gates, leaves] = [new Set<number>(), new Set<number>()];
+    // A narrow bridge has no castles that climb by two storeys.
+    setWidth(108);
     for (let seed = 1; seed < 12; seed++) for (let number = 0; number < 40; number++) {
       const { climb, base, theme, long, far } = partOf(seed, number);
       expect(partOf(seed, number + 1).far).toBe(far + long);
@@ -99,7 +101,7 @@ describe('the endless bridge', () => {
       if (theme === 'castle' && castlePart(seed, number + 1) === undefined) leaves.add(climb);
     }
     expect([...gates].sort((a, b) => a - b)).toEqual([-6, 0, 6, 12]);
-    expect([...leaves].sort((a, b) => a - b)).toEqual([-6, 0, 6]);
+    expect([...leaves].sort((a, b) => a - b)).toEqual([-12, -6, 0, 6, 12]);
     // Open ground is hardly ever level all through.
     for (const { spots, number } of sections(1, 84, 0, 6)) if (partOf(1, number).theme === 'land') {
       const heights = spots.map(({ y }) => y);

@@ -33,6 +33,11 @@ const lists = {
       if (!BOARDS[0].test(code)) throw new Error('Doors that lead nowhere are made some other way now.');
       return code.replace(...GATES).replace(...BOARDS);
     }
+    if (path.endsWith('/architecture/planCells.ts')) {
+      const code = readFileSync(path, 'utf8');
+      if (!SIDES.every(([there]) => code.includes(there))) throw new Error('The sides of cells are found some other way now.');
+      return SIDES.reduce((text, [there, put]) => text.replace(there, () => put), code);
+    }
     if (path.endsWith('/castle/machines/makers.ts')) {
       return readFileSync(path, 'utf8')
         .replace(/^import \{ (\w+) \} from '\.\/\w+';\n/gm, (line, name) => (MACHINES.includes(name) ? line : ''))
@@ -45,6 +50,24 @@ const lists = {
 const GATES = [/for \(const \{ cell \} of this\.plan\.gates\) \{([\s\S]*?)isGate\(1, side\)\)!?;([\s\S]*?)at\(1, cell\)([\s\S]*?)gateSide, 0, 1\.7/, 'for (const { cell, floor } of this.plan.gates) {$1isGate(floor, side))!;$2at(floor, cell)$3gateSide, (floor - 1) * FLOOR, (floor - 1) * FLOOR + 1.7'];
 /** What is behind the planks of doors that lead nowhere, which are not here: it is boarded up itself. */
 const BOARDS = [/(blindBack\(maker: [\s\S]*?panel\(maker, )'Wrought iron'/, "$1'Rough timber'"];
+/** Hundreds of plans are tried for a castle, and most of their cells have the very same ones round them as in the last: their sides are kept. */
+const SIDES = [
+  ['export function planCellsOf', `const keptSides = new Map<string, readonly Side[]>();
+/** All that the sides of a cell depend on: where it is, and how the squares round it are cut. */
+function keyOf(cuts: CutMap, { id, u, v }: Cell): string {
+  let key = id;
+  for (let a = u - 3; a < u + 3; a++) for (let b = v - 3; b < v + 3; b++) key += cutAt(cuts, a, b)?.[1] ?? '-';
+  return key;
+}
+export function planCellsOf`],
+  ['    const near = ', `    const key = keyOf(cuts, cell);
+    const kept = keptSides.get(key);
+    if (kept) return [cell.id, { id: cell.id, cell, centre: [cell.u * H, cell.v * H] as const, sides: kept }] as const;
+    const near = `],
+  ['    return [cell.id, { id: cell.id, cell, centre', `    if (keptSides.size > 40000) keptSides.clear();
+    keptSides.set(key, sides);
+    return [cell.id, { id: cell.id, cell, centre`],
+];
 const parts = {
   name: 'no views',
   transform(code, id) {

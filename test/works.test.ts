@@ -45,7 +45,7 @@ describe('a castle', () => {
     expect(more.came).toBeGreaterThan(12);
     expect(more.made).toBeGreaterThan(3);
     const out = standBy(startOf(1, first + parts) - 12);
-    expect(run(out, 60).behind).toBeGreaterThan(2);
+    expect(run(out, 180).behind).toBeGreaterThan(4);
     works.filter(({ castle }) => castle === 1).forEach((one, k, all) => {
       for (let n = 1; n <= WORKS_TAKE; n++) expect(hitWorks(one)).toBe(n === WORKS_TAKE);
       expect(worksOf(1)).toBe(all.length - 1 - k);

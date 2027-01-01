@@ -17,6 +17,7 @@ import { ACROSS, keepOf, lieOf, prism, solidsOf, UNDER, UNIT, type Keep, type Li
 import { FORE, layoutOf, RISE } from './layout';
 import { TALL, WINDOWS, type Spot2 } from './pictures';
 import { KINDS, LEAST } from './places';
+import { sightsOf } from './sights';
 
 /** How far under the lowest floor the water is, and its bed. */
 const WATER = 3;
@@ -29,8 +30,11 @@ const OTHERS: Readonly<Record<string, MaterialName | undefined>> = {
 const CASTS = new Set<string>(['Ashlar wall', 'Roof slates', 'Flagstone floor']);
 /** Rooms are of slightly different stone. */
 const DYES: readonly Rgb[] = [[1, 1, 1], [1, 0.88, 0.78], [0.84, 0.91, 1], [0.91, 0.97, 0.88], [1, 0.94, 0.82]];
-/** The indoor carving is drawn in blocks so wide, in metres. */
-const ROOM_BLOCK = 18;
+/** Carving indoors is drawn room by room, but for rooms with fewer corners than this: those are drawn with others near them, in blocks so wide, in metres. */
+const PLAIN = 6000;
+const ROOM_BLOCK = 15;
+/** The same for the walls and floors of rooms, of which there is much less. */
+const WALL_BLOCK = 36;
 
 /** The castle of a stretch: the same one for all of the sections that ask for it. */
 export const castleOf = (seed: number, stretch: number, width: number): Keep => keepOf(seed, stretch, width, (k) => {
@@ -194,18 +198,23 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
     const kept = strip === '' && material === 'Flagstone floor' ? index.filter((_, k) => ![0, 1, 2].some((n) => isOff(index[k - (k % 3) + n]))) : index;
     if (!kept.length) return;
     shape.setIndex(new THREE.BufferAttribute(kept, 1));
-    b.mason.put(strip === 'room' ? '' : strip, name, shape.toNonIndexed(), CASTS.has(name) && strip !== 'in', block);
+    b.mason.put(strip, name, shape.toNonIndexed(), CASTS.has(name) && strip !== 'in', block);
   };
   // The sun goes through no roof: what is drawn of one is a mere sheet, so each throws the shadow of a slab.
   for (const { x0, x1, y0, y1, z0, z1, isRoof, sides } of solids) if (isRoof && y1 - y0 < 1.5 && !sides) b.mason.cast(box(x1 - x0 + 0.1, y1 - y0, z1 - z0 + 0.1, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2));
+  const { sights, numberOf } = sightsOf(dressed, lie);
+  b.sights = sights;
   const byId = new Map(plan.rooms.map((room) => [room.id, room]));
   for (const [id, own] of dressed.rooms) {
-    const cells = byId.get(id)?.cells ?? [];
+    const room = byId.get(id);
+    const cells = room?.cells ?? [];
+    const isCarving = ({ material }: MeshData) => material !== 'Ashlar wall' && !material.endsWith('floor');
     const [sx, sz] = cells.map((cell) => to(storeys.cells.get(cell)!.centre)).reduce(([p, q], [x, z]) => [p + x / cells.length, q + z / cells.length], [0, 0]);
-    const block = `${Math.floor(sx / ROOM_BLOCK)} ${Math.floor(sz / ROOM_BLOCK)}`;
+    const block = own.reduce((sum, one) => sum + (isCarving(one) ? one.index.length : 0), 0) < PLAIN ? `${room?.floor} ${Math.floor(sx / ROOM_BLOCK)} ${Math.floor(sz / ROOM_BLOCK)}` : id;
+    const walls = `walls ${Math.floor((room?.floor ?? 0) / 2)} ${Math.floor(sx / WALL_BLOCK + 0.5)} ${Math.floor(sz / WALL_BLOCK)}`;
+    if (room) for (const name of [block, walls]) b.groups.set(name, [...(b.groups.get(name) ?? []), numberOf(room)]);
     const tint = DYES[Math.floor(hash01(deriveSeed(seed, id) % 100003, stretch) * DYES.length)];
-    // Its walls and floors are seen through its doors from afar, and its carving is not.
-    for (const one of own) put(one, one.material === 'Ashlar wall' || one.material.endsWith('floor') ? 'room' : 'in', tint, one.material === 'Ashlar wall' || one.material.endsWith('floor') ? undefined : block);
+    for (const one of own) put(one, isCarving(one) ? 'in' : 'room', tint, isCarving(one) ? block : walls);
   }
   for (const own of dressed.outside) for (const one of own) put(one, '', [1, 1, 1]);
 

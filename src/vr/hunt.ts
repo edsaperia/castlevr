@@ -319,7 +319,7 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
       }
       const made = foes.takeMade();
       if (made) sounds.play(isFriendly ? 'pop' : 'thump', 0.9, 0.5, machines.open(made, world.works?.() ?? []));
-      machines.draw(seconds, world.works?.() ?? [], foes.leftOf, isFriendly);
+      machines.draw(seconds, (world.works?.() ?? []).filter(({ at }) => world.isUpAt?.(at) ?? true), foes.leftOf, isFriendly);
       hearts.begin(head);
       for (const [k, shot] of foes.shots.entries()) {
         inUnits(shot.at, at);

@@ -3480,12 +3480,27 @@ function sidesOf(cell, cells) {
 // ../edsaperia/castle/src/architecture/planCells.ts
 /** The cells of a plan, kept while the plan is: a castle's storeys are read several times as it is made. */
 var madeCells = /* @__PURE__ */ new WeakMap();
+var keptSides = /* @__PURE__ */ new Map();
+/** All that the sides of a cell depend on: where it is, and how the squares round it are cut. */
+function keyOf(cuts, { id, u, v }) {
+	let key = id;
+	for (let a = u - 3; a < u + 3; a++) for (let b = v - 3; b < v + 3; b++) key += cutAt(cuts, a, b)?.[1] ?? "-";
+	return key;
+}
 function planCellsOf(cuts) {
 	const before = madeCells.get(cuts);
 	if (before) return before;
 	const cells = completeCells(cuts);
 	const byCorner = new Map(cells.map((cell) => [`${cell.u},${cell.v}`, cell]));
 	const made = new Map(cells.map((cell) => {
+		const key = keyOf(cuts, cell);
+		const kept = keptSides.get(key);
+		if (kept) return [cell.id, {
+			id: cell.id,
+			cell,
+			centre: [cell.u * H, cell.v * H],
+			sides: kept
+		}];
 		const { outline, neighbours } = sidesOf(cell, [
 			-2,
 			-1,
@@ -3508,6 +3523,8 @@ function planCellsOf(cuts) {
 				beyond: neighbours[i]
 			};
 		});
+		if (keptSides.size > 4e4) keptSides.clear();
+		keptSides.set(key, sides);
 		return [cell.id, {
 			id: cell.id,
 			cell,

@@ -1,6 +1,6 @@
 // Where everything on the bridge lies: castles with gaps between them, from a small court to a long stretch of wild country, and how
-// high each section is. Each castle's gate has a level of its own, some castles leave by a storey higher or lower than one came in, and
-// the land between two of them climbs or falls from the one to the other. In metres; the bridge goes on towards -z.
+// high each section is. Each castle's gate has a level of its own, some castles leave by a storey or two higher or lower than one came in, and
+// the land between two of them climbs or falls from the one to the other, over a ridge or through a valley where it is long enough. In metres; the bridge goes on towards -z.
 import { deriveSeed, hash01 } from '../materials/noise';
 import { CASTLE, GAPS, LENGTH, WIDTH } from './settings';
 
@@ -37,8 +37,10 @@ export const CELL = 6;
 export interface Shape { isRound: boolean; across: number; along: number }
 /** The open ground before a castle's gates and behind it. */
 export const FORE = 6;
-interface Stretch { /** How many sections of it are its castle: one, but for the first land. */ parts: number; shape: Shape; first: number; past: number; step: -1 | 0 | 1; gap: number }
+interface Stretch { /** How many sections of it are its castle: one, but for the first land. */ parts: number; shape: Shape; first: number; past: number; /** How many storeys higher one leaves it. */ step: number; gap: number }
 
+/** The most that a section climbs or falls. */
+const STEEPEST = 12;
 const inSixes = (value: number) => Math.round(value / 6) * 6;
 
 function createLayout(seed: number, width: number) {
@@ -68,9 +70,14 @@ function createLayout(seed: number, width: number) {
     const first = parts.length;
     const one = draw('step', stretch);
     const gap = gapAfter(stretch);
-    const wanted = !stretch ? 0 : one < 0.36 ? 1 : one < 0.72 ? -1 : 0;
-    // The next gate is on the same level across a court, and so has to be on one that a gate may be at.
-    const step = gap < 60 && !GATES.some((level) => level === gate + wanted * RISE) ? 0 : wanted;
+    // Two castles near each other are on a level, for their upper floors to be joined; and nowhere is it steeper than there is room for.
+    const steepest = gap < 60 ? 0 : gap < 96 ? 6 : gap < 192 ? 12 : 24;
+    const levelsFrom = (step: number) => GATES.filter((level) => Math.abs(level - gate - step * RISE) <= steepest);
+    let step = !stretch ? 0 : one < 0.27 ? 1 : one < 0.54 ? -1 : one < 0.68 ? 2 : one < 0.82 ? -2 : 0;
+    // Those that climb far take long to plan, and the first is waited for. A narrow one has no room for that many stairs.
+    if (stretch === 1 || width < 96) step = Math.sign(step);
+    // The next gate has to be on a level that a gate may be at.
+    while (step && !levelsFrom(step).length) step -= Math.sign(step);
     const many = stretch ? 1 : 0;
     // Its towers reach a little further than its cells.
     const across = 2 * Math.round((width - 11) / CELL / 2);
@@ -82,9 +89,7 @@ function createLayout(seed: number, width: number) {
       far += long;
     }
     const left = gate + step * RISE;
-    // Two castles near each other are on a level, for their upper floors to be joined; and nowhere is it steeper than there is room for.
-    const steepest = gap < 60 ? 0 : gap < 96 ? 6 : gap < 192 ? 12 : 24;
-    const levels = GATES.filter((level) => Math.abs(level - left) <= steepest);
+    const levels = levelsFrom(step);
     const next = levels.length ? pick(levels, draw('gate', stretch + 1)) : left;
     const lengths = lengthsOf(gap);
     const isSteep = Math.abs(next - left) > 12;
@@ -97,7 +102,12 @@ function createLayout(seed: number, width: number) {
       return !isSteep && what < 0.92 && long >= 60 ? 'spans' : 'land';
     });
     const climbing = lengths.reduce((sum, long, k) => sum + (themes[k] === 'lake' || themes[k] === 'spans' ? 0 : long), 0);
-    const levelAt = (up: number) => left + (up === climbing ? next - left : Math.round(((next - left) * up) / climbing / 3) * 3);
+    const ends = lengths.reduce<number[]>((all, long, k) => [...all, all[k] + (themes[k] === 'lake' || themes[k] === 'spans' ? 0 : long)], [0]);
+    // Most of the longer ones go up over a ridge on the way, or down through a valley: as high or deep as there is room for.
+    const swell = draw('swell', stretch);
+    let most = !stretch || lengths.length < 2 || swell < 0.25 ? 0 : (swell < 0.63 ? 1 : -1) * pick([9, 12, 15, 18], draw('swell high', stretch));
+    const levelAt = (up: number) => (up === climbing ? next : left + Math.round(((next - left) * up / climbing + most * Math.min(1, Math.min(up, climbing - up) / climbing / 0.42)) / 3) * 3);
+    while (most && ends.some((up, k) => k > 0 && Math.abs(levelAt(up) - levelAt(ends[k - 1])) > STEEPEST)) most -= Math.sign(most) * 3;
     let up = 0;
     lengths.forEach((long, k) => {
       const [isFirst, isLast] = [stretch > 0 && k === 0, k === lengths.length - 1];

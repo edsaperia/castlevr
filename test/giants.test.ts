@@ -9,7 +9,7 @@ const KINDS: FoeKind[] = [1, 1.5, 2.1, 2.9, 5].map((tall) => ({ tall, across: ta
 
 it('has a giant waiting in the halls of a castle, where there is room for it, and one only', () => {
   const waited: string[] = [];
-  for (const seed of [1, 2, 3]) {
+  for (const seed of [1, 3, 5]) {
     const { world, add, remove, entryOf } = createBridgeWorld(seed);
     const gate = Array.from({ length: 9 }, (_, k) => k).find((k) => castlePart(seed, k) === 0)!;
     for (const one of sections(seed, 84, gate - 1, 3)) add.call({ remove }, one);

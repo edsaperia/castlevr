@@ -22,6 +22,7 @@ import { BANNERS, type Spot2 } from './pictures';
 import { flight } from './pieces';
 import { layoutOf, partOf, RISE, setWidth, type Side } from './layout';
 import { wild } from './wild';
+import type { Sights } from './sights';
 
 export interface Order {
   seed: number;
@@ -49,6 +50,8 @@ export interface Section {
   climb: number;
   low: number;
   lookouts: Lookout[];
+  sights?: Sights;
+  groups: ReadonlyMap<string, number[]>;
 }
 
 
@@ -527,5 +530,5 @@ export function buildSection({ seed, number, width, bridge, before, after }: Ord
     for (const side of [-1, 1]) b.parapet(side * (other / 2), z, side * half, z, y);
   }
   if (number === 0) b.wall(0, -0.6, true, width, 0, 9, 1.2, []);
-  return { solids: b.solids, flames: b.flames, mason: b.mason, flowers: b.flowers, waters: b.waters, glass: b.glass, cloth: b.cloth, beside, climb, low, lookouts: b.lookouts };
+  return { solids: b.solids, flames: b.flames, mason: b.mason, flowers: b.flowers, waters: b.waters, glass: b.glass, cloth: b.cloth, beside, climb, low, lookouts: b.lookouts, sights: b.sights, groups: b.groups };
 }

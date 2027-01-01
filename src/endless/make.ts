@@ -1,10 +1,11 @@
 // Makes a whole section ready to be shown and walked on, as plain arrays, so that another thread can do it and hand it over.
+import type { Sights } from './sights';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deriveSeed } from '../materials/noise';
 import type { MaterialName } from '../materials/library';
 import { covers, isSloped, type Solid } from '../maze/solid';
-import { APART, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type PackedSpots, type Place, type Spot } from '../maze/walking';
+import { APART, MARGIN, createWalking, findSpots, joinSpots, SIZES, stepsFrom, type PackedSpots, type Place, type Spot } from '../maze/walking';
 import { weld } from '../maze/weld';
 import { createRng } from '../rng';
 import type { Flame } from './builder';
@@ -15,7 +16,7 @@ import { WORKS } from './settings';
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
 export type Spans = Partial<Record<MaterialName | 'Dyed', number>>;
 /** What is drawn at once. That which is too fine to be seen from afar is in one of the strips of its section, from its start. */
-export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; /** In a room with a roof, and no part of its walls. */ isIndoors?: boolean; /** Nothing in it is larger than a lamp. */ isSmall?: boolean; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
+export interface Lot { name: MaterialName | 'Dyed' | 'Flowers' | 'Water' | 'Glass' | 'Cloth'; strip?: number; /** In a room with a roof, and no part of its walls. */ isIndoors?: boolean; /** The rooms that it is in, if that is known: by their numbers in `sights`. */ rooms?: number[]; /** Nothing in it is larger than a lamp. */ isSmall?: boolean; attributes: { name: string; array: Float32Array | Uint8Array; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array }
 export interface Made {
   number: number;
   width: number;
@@ -27,6 +28,8 @@ export interface Made {
   solids: Solid[];
   flames: Flame[];
   lots: Lot[];
+  /** Which rooms of a castle can be seen from where. */
+  sights?: Sights;
   /** The corners of all that throws a shadow. */
   shadow: Lot;
   spots: Spot[];
@@ -123,7 +126,10 @@ function netOf(spots: readonly Spot[]) {
 function walkingOf(solids: readonly Solid[], width: number, beside: readonly Solid[], climb: number, long: number) {
   // The pavement goes on at both ends.
   const beyond = [[0, 4.5, 0], [-long - 4.5, -long, climb]].map(([z0, z1, y]) => ({ x0: -width / 2, x1: width / 2, y0: y - 1, y1: y, z0, z1 }));
-  return createWalking(nearIn([...solids, ...beside, ...beyond], SIZES[SIZES.length - 1].half + 0.1));
+  // Most of what is asked is about what is right there, and the whole neighbourhood only matters to giants.
+  const all = [...solids, ...beside, ...beyond];
+  const finders = [0, 0.5, MARGIN, SIZES[SIZES.length - 1].half + 0.1].map((margin) => ({ margin, near: undefined as ReturnType<typeof nearIn> | undefined }));
+  return createWalking((x, z, room) => { const one = finders.find(({ margin }) => room <= margin)!; return (one.near ??= nearIn(all, one.margin))(x, z); });
 }
 
 /** The spots of a section, joined to each other: those along its start are its own, and those along its end the next one's. */
@@ -157,11 +163,13 @@ export function spotsAround(spots: readonly Spot[], more: readonly Solid[], soli
 export function makeSection(order: Order, spans: Spans): Made {
   setWidth(order.bridge);
   const { long, castle, stretch, base } = partOf(order.seed, order.number);
-  const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts } = buildSection(order, (name) => spans[name] ?? 1);
+  const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, groups } = buildSection(order, (name) => spans[name] ?? 1);
   const lots = mason.shapes(LITTLE).map(([key, shape]) => {
-    const [strip, name] = key.split('|');
+    const [strip, name, block] = key.split('|');
     if (strip === 'small') return { ...lotOf(name as MaterialName, shape), isSmall: true };
-    return strip === 'in' ? { ...lotOf(name as MaterialName, shape), isIndoors: true } : lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
+    // Walls and floors are seen through doors from afar, and carving is not.
+    if (strip === 'room') return { ...lotOf(name as MaterialName, shape), rooms: groups.get(block) };
+    return strip === 'in' ? { ...lotOf(name as MaterialName, shape), isIndoors: true, rooms: groups.get(block) } : lotOf(name as MaterialName, shape, strip ? Number(strip) : undefined);
   });
   if (flowers.length) lots.push(lotOf('Flowers', joined(flowers)));
   if (waters.length) lots.push(lotOf('Water', joined(waters)));
@@ -216,5 +224,5 @@ export function makeSection(order: Order, spans: Spans): Made {
   const upstairs = castle === undefined ? [] : spots.flatMap(({ y, z, x, size, next }, k) => (size >= 0 && next.length > 4 && y > 5.5 && y < 13 && z < -8 && z > -long + 8 && Math.abs(x) < order.width / 2 - 2 ? [k] : []));
   const halls = castle === undefined ? [] : spots.flatMap(({ z, size, next }, k) => (size >= 2 && next.length === 8 && z < -14 && z > -long + 3 ? [k] : []));
   const inside = castle === undefined ? [] : spots.flatMap(({ y, z, size, next }, k) => (size >= 0 && next.length === 8 && z < -7 && z > -long + 7 && y > -6.1 && y < Math.max(0, climb) + 0.1 ? [k] : []));
-  return { gates, posts, upstairs, inside, works, halls, long, number: order.number, width: order.width, base, low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
+  return { sights, gates, posts, upstairs, inside, works, halls, long, number: order.number, width: order.width, base, low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
 }

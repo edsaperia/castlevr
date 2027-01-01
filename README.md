@@ -45,7 +45,7 @@ The longer gaps have wild country in them: woods of crooked trees, rocks, bushes
 cliffs, giant steps, or ways side by side at different heights, and streams that find their way down over it and fall over its cliffs.
 
 Elsewhere the ground goes up and down too: terraces with broad stairs between them, valleys with a stream, and high walks over them. Castles stand on
-several levels, some are left a storey higher or lower than they are entered, and from their upper floors covered wings lead out over the gardens.
+several levels, some are left a storey or two higher or lower than they are entered, the longer gaps go over a ridge or down through a valley, and from their upper floors covered wings lead out over the gardens.
 
 The pause also sets its width, from 84 to 120 m in steps of 12; it is 108 m to begin with. To see the same bridge again, open
 `https://edsaperia.github.io/castlevr/?bridge&width=96&seed=7`; `bridge` starts there at once, and `&from=12` at that section of it (the first castle begins at 2).
@@ -67,7 +67,7 @@ draws it.
 
 `src/endless/` is the bridge. Its measures are all in `settings.ts`: the width, how much it varies, how long a section is, how far apart the
 castles are, how long they are and how many sections stand at once. `layout.ts` says where each castle and gap is and how high each section starts and ends, `section.ts` makes a section from its number and the seed, `layers.ts` keeps surfaces in the same place from flickering through each other, `make.ts` and `worker.ts` do that on another thread,
-`builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, `keep.ts` has the original generator plan a castle and says what of it is solid, and `raise.ts` builds it.
+`builder.ts` has the pieces that they are built of, `places.ts` the outdoor places, `keep.ts` has the original generator plan a castle and says what of it is solid, and `raise.ts` builds it. `sights.ts` says which of its rooms can be seen from where, so that only those are drawn.
 `pictures.ts` brings in the original's stained glass and banners.
 `src/original/castle.js` is that generator, brought by `node tools/original/bring.mjs <checkout of castle>`: change it there, not here.
 `world.ts` has them walked on, `lands.ts` says which season, weather and house a land has, `factions.ts` whose it is and how they fight

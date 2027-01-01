@@ -4,8 +4,8 @@ import { covers, fieldAt, shareUp, type Solid } from './solid';
 export interface Place { x: number; y: number; z: number }
 /** Whatever is over or under one place, and as far as this round it. */
 export const MARGIN = 1.6;
-/** Finds it. */
-export type Near = (x: number, z: number) => readonly Solid[];
+/** Finds it. Where no more is asked for than what is within `room` of the place, it may give no more. */
+export type Near = (x: number, z: number, room: number) => readonly Solid[];
 
 const isStair = ({ rises, slope, winds }: Solid) => !!(rises || slope || winds);
 function topOf(solid: Solid, x: number, z: number): number {
@@ -27,7 +27,7 @@ export function createWalking(near: Near) {
   /** What is under this place, within a step of `y`. */
   function footing(x: number, z: number, y: number): number | undefined {
     let best: number | undefined;
-    for (const solid of near(x, z)) {
+    for (const solid of near(x, z, 0)) {
       if (!covers(solid, x, z)) continue;
       const top = topOf(solid, x, z);
       if (Math.abs(top - y) <= STEP && (best === undefined || top > best)) best = top;
@@ -36,7 +36,7 @@ export function createWalking(near: Near) {
   }
   /** Whether a body so broad, from its knees to its head, would be in something. */
   function isBlocked(x: number, z: number, y: number, room: number, tall: number): boolean {
-    for (const solid of near(x, z)) {
+    for (const solid of near(x, z, room)) {
       if (!covers(solid, x, z, room - 1e-9)) continue;
       const top = topOf(solid, x, z);
       if (top > y + STEP + 0.05 && bottomOf(solid, top) < y + tall) return true;
@@ -74,7 +74,7 @@ export function createWalking(near: Near) {
 
   /** Whether a small thing in the air here would be in something. */
   function isSolid(x: number, y: number, z: number, room = 0): boolean {
-    for (const solid of near(x, z)) {
+    for (const solid of near(x, z, room)) {
       if (!covers(solid, x, z, room - 1e-9)) continue;
       const top = topOf(solid, x, z);
       if (y - room < top && y + room > bottomOf(solid, top)) return true;
@@ -129,7 +129,7 @@ export function createWalking(near: Near) {
   /** The height of whatever lies under this place, if anything does. */
   function groundUnder({ x, y, z }: Place): number | undefined {
     let best: number | undefined;
-    for (const solid of near(x, z)) {
+    for (const solid of near(x, z, 0)) {
       if (!covers(solid, x, z)) continue;
       const top = topOf(solid, x, z);
       if (top <= y + 0.05 && (best === undefined || top > best)) best = top;
@@ -137,9 +137,9 @@ export function createWalking(near: Near) {
     return best;
   }
   /** Whether something hangs over this place. */
-  const isCovered = ({ x, y, z }: Place) => near(x, z).some((solid) => covers(solid, x, z) && bottomOf(solid, topOf(solid, x, z)) > y);
+  const isCovered = ({ x, y, z }: Place) => near(x, z, 0).some((solid) => covers(solid, x, z) && bottomOf(solid, topOf(solid, x, z)) > y);
   /** The heights that something ends at here. */
-  const topsAt = (x: number, z: number, isWithRoofs = false) => new Set(near(x, z).filter((s) => (isWithRoofs || !s.isRoof) && covers(s, x, z)).map((s) => Math.round(topOf(s, x, z) * 100) / 100));
+  const topsAt = (x: number, z: number, isWithRoofs = false) => new Set(near(x, z, 0).filter((s) => (isWithRoofs || !s.isRoof) && covers(s, x, z)).map((s) => Math.round(topOf(s, x, z) * 100) / 100));
 
   /** Whether there is footing half way between two places next to each other. */
   const canPass = (a: Place, b: Place) => standAt((a.x + b.x) / 2, (a.z + b.z) / 2, (a.y + b.y) / 2, 0.3) !== undefined;
@@ -183,6 +183,16 @@ export function findSpots({ standAt, topsAt }: Walking, [x0, x1]: readonly [numb
 }
 /** Joins each of `mine` to those beside it. `at` gives the numbers of the spots at a place on their net. */
 export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: Iterable<number>, at: (a: number, b: number) => readonly number[]): void {
+  /** What was found from the other end: it is the same either way. */
+  const known = new Map<number, boolean>();
+  const passes = (k: number, n: number) => {
+    const key = Math.min(k, n) * spots.length + Math.max(k, n);
+    const before = known.get(key);
+    if (before !== undefined) { known.delete(key); return before; }
+    const now = canPass(spots[k], spots[n]);
+    known.set(key, now);
+    return now;
+  };
   for (const k of mine) {
     const spot = spots[k];
     const [a, b] = [Math.round(spot.x / APART), Math.round(spot.z / APART)];
@@ -190,8 +200,8 @@ export function joinSpots({ canPass }: Walking, spots: readonly Spot[], mine: It
     spot.next.length = 0;
     for (const [da, db] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       for (const n of beside(da, db)) {
-        if (!canPass(spot, spots[n])) continue;
         if (da && db && (!beside(da, 0).length || !beside(0, db).length)) continue;
+        if (!passes(k, n)) continue;
         spot.next.push(n);
       }
     }
@@ -212,6 +222,8 @@ export interface World extends Pick<Walking, 'walkBy' | 'isSolid' | 'canSee' | '
   /** Where there is a castle to be defended against a player who is here: the spots inside its gates that mechs come out of, and the castles that are held. */
   defence?(player: Place): Defence;
   works?(): readonly Works[];
+  /** Whether what is here stands already, and is not still on its way up. */
+  isUpAt?(at: Place): boolean;
   /** The tallest mechs that come yet, against the player, where they get bigger as one goes on. */
   tallest?(player: Place): number;
 }

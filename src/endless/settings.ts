@@ -23,4 +23,4 @@ export const fitWidth = (width: number) => Math.round(Math.min(WIDTH.most, Math.
 /** How broad, deep and high the machines are that mechs come out of, and how much floor there is round them, in metres. */
 export const WORKS = { wide: 5.4, deep: 4.2, high: 5, free: 3, /** The tallest that goes through its mouth. */ lets: 3.4 };
 /** One more each time that the same seed no longer makes the same bridge: `test/generation.test.ts` says when. The names of spots hold it. */
-export const GENERATION = 2;
+export const GENERATION = 3;

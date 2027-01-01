@@ -34,7 +34,7 @@ function sharesOf(rng: Rng): Record<Trait, number> {
   const all = drawn.reduce((sum, v) => sum + v, 0);
   return Object.fromEntries(TRAITS.map((name, k) => [name, drawn[k] / all])) as Record<Trait, number>;
 }
-export function drawRecipe(rng: Rng, { isRound, across, along }: Shape): Partial<Recipe> {
+export function drawRecipe(rng: Rng, { isRound, across, along }: Shape, rise = 0): Partial<Recipe> {
   const shares = sharesOf(rng);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   /** From 0 to the most, and seldom much without a good share. */
@@ -45,7 +45,7 @@ export function drawRecipe(rng: Rng, { isRound, across, along }: Shape): Partial
   const site = size >= 19 && curtainWall !== 'concentric' ? rng() : 1;
   const siteKind = site < 0.28 ? 'river' : site < 0.38 ? 'gorge' : 'valley';
   const greatArches = much('arches', 6);
-  const floors = Math.max(siteKind === 'river' ? 3 : 2, greatArches ? 4 : 0, Math.min(6, 2 + Math.round(shares.height * 9 + rng())));
+  const floors = Math.max(siteKind === 'river' ? 3 : 2, rise > 1 ? rise + 2 : 0, greatArches ? 4 : 0, Math.min(6, 2 + Math.round(shares.height * 9 + rng())));
   const symmetry = siteKind !== 'valley' ? pick(['none', 'mirror'] as const) : pick(['none', 'none', 'none', 'mirror', 'halfTurn', 'twoMirrors'] as const);
   const cloisters = much('cloisters', 3) || (rng() < 0.2 ? 1 : 0);
   // A mill and a cloister need quiet corners, that no way to the top goes through.
@@ -95,8 +95,9 @@ function withGates(plan: FloorPlan, out: Point, floor: number, most: number, { i
   const could = [...storeys.cells.values()].flatMap((cell) => {
     const outer = facing(cell, out);
     if (!outer || !storeys.at(floor, cell.id) || farOut(cell.centre) < edge - 7) return [];
-    // Nothing stands before it.
-    for (const other of storeys.cells.values()) if (storeys.at(floor, other.id) && farOut(other.centre) > farOut(cell.centre) + 0.5 && Math.abs(along(other.centre) - along(cell.centre)) < 1.6) return [];
+    // Nothing stands before it, and no roof of a lower storey either.
+    const isThere = (id: string) => { for (let under = isWalk ? floor : 1; under <= floor; under++) if (storeys.at(under, id)) return true; return false; };
+    for (const other of storeys.cells.values()) if (isThere(other.id) && farOut(other.centre) > farOut(cell.centre) + 0.5 && Math.abs(along(other.centre) - along(cell.centre)) < 1.6) return [];
     const cells: PlanCell[] = [];
     const edges: Side[] = [];
     let here: PlanCell | undefined = cell;
@@ -254,7 +255,7 @@ export interface Keep { shape: Shape;  plan: FloorPlan; /** Its gates for bridge
 export function planKeep(seed: number, shape: Shape, step: number, ways = WAYS): Keep | undefined {
   const rng = createRng(seed);
   let plan: FloorPlan;
-  try { plan = createFloorPlan(drawRecipe(rng, shape), Math.floor(rng() * 1e6), { searches: 2500 }); } catch (error) {
+  try { plan = createFloorPlan(drawRecipe(rng, shape, Math.abs(step)), Math.floor(rng() * 1e6), { searches: 2500 }); } catch (error) {
     if (error instanceof NoFloorPlan || (error as Error).message.includes('needs') || (error as Error).message.includes('recipe')) return undefined;
     throw error;
   }
@@ -292,9 +293,11 @@ export function keepOf(seed: number, stretch: number, width: number, orderOf: (s
     const before = Array.from({ length: (k - 1) % ROW }, (_, n) => chosen.get(nameOf(k - 1 - n))!);
     const { shape, step } = orderOf(k);
     let [best, most, found] = [undefined as Keep | undefined, -Infinity, 0];
-    for (let n = 0; n < 60 ? found < TRIES : !found && n < 400; n++) {
+    // The first of a row has none to be unlike, and those that climb far are hard to find.
+    const wanted = before.length && Math.abs(step) < 2 ? TRIES : 2;
+    for (let n = 0; n < 60 ? found < wanted : !found && n < 400; n++) {
       // Better one with fewer ways through it than none.
-      const keep = planKeep(deriveSeed(seed, `keep ${k} ${n}`), shape, step, n < 90 ? WAYS : n < 200 ? 2 : 1);
+      const keep = planKeep(deriveSeed(seed, `keep ${k} ${n}`), shape, step, n < (Math.abs(step) > 1 ? 150 : 90) ? WAYS : n < 200 ? 2 : 1);
       if (!keep) continue;
       found++;
       const unlike = before.length ? Math.min(...before.map((other) => Math.hypot(...other.likeness.map((v, i) => v - keep.likeness[i])))) : Math.hypot(...keep.likeness);

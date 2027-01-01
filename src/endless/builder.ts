@@ -16,6 +16,7 @@ import { seasonShift } from '../materials/flowers';
 import { SHEET, type Spot2 } from './pictures';
 import { STRIP } from './settings';
 import { METRES_PER_UNIT, metres } from '../scale';
+import type { Sights } from './sights';
 
 /** Somewhere high up to look down from. */
 export interface Lookout extends Area { y: number; isBalcony: boolean; /** Whether it looks on from the end of a castle, and not down before its gates. */ isRear: boolean }
@@ -63,6 +64,9 @@ export const spread = (from: number, to: number, apart: number) => {
 export class Builder {
   readonly solids: Solid[] = [];
   readonly lookouts: Lookout[] = [];
+  /** Which rooms of a castle can be seen from where, and those that each block of its indoor carving is in. */
+  sights?: Sights;
+  readonly groups = new Map<string, number[]>();
   readonly flames: Flame[] = [];
   readonly flowers: THREE.BufferGeometry[] = [];
   readonly waters: THREE.BufferGeometry[] = [];
