@@ -69,6 +69,8 @@ export interface DressedCastle {
   rooms: ReadonlyMap<string, readonly MeshData[]>;
   outside: readonly (readonly MeshData[])[];
   windows: readonly CastleWindow[];
+  /** Ways that lead nowhere, and what they are filled with. */
+  blind: ReadonlyMap<string, { floor: number; cell: string; side: number; hole: { width: number; springing: number; top: number }; look?: 'door' | 'alcove' | 'stones' }>;
   /** Slits in the walls of spiral stairs, to look into the room beyond. */
   peeps: readonly { room: string; cell: string; side: number; floor: number; beyond: { room: string; cell: string; side: number } }[];
   lamps: readonly Lamp[];

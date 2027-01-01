@@ -22613,6 +22613,7 @@ var Dresser = class {
 			rooms,
 			roomNumbers,
 			outside,
+			blind: this.blind,
 			glass: [...this.glass.values()].map(({ tile }) => tile),
 			heads: this.heads,
 			propLight: Object.fromEntries(props.map(({ name, light }) => [name, light()]))
@@ -23121,8 +23122,10 @@ var Dresser = class {
 	}
 	/** The dark between the planks of doors that lead nowhere. */
 	blindBack(maker, frame, { hole: { width, top } }) {
+		const { floor, cell, side, style } = arguments[2];
+		const look = arguments[2].look = style.isGrand ? "door" : this.chance(`filled ${floor} ${cell} ${side}`) < .35 ? "stones" : "alcove";
 		const [near, far] = [(frame.length - width) / 2 - .01, (frame.length + width) / 2 + .01];
-		panel(maker, "Rough timber", frame, near, far, .004, 0, top + .01);
+		panel(maker, look === "door" ? "Wrought iron" : look === "stones" ? "Rubble wall" : "Carved stone", frame, near, far, .004, 0, top + .01);
 	}
 	/** The picture of a window's glass on either half of its wall. Both show each pane in the same place. */
 	glassIn({ width, foot, top, tile }, length, base, indoors) {

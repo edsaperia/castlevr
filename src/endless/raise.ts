@@ -17,6 +17,7 @@ import { ACROSS, deadEndsOf, keepOf, lieOf, netOf, prism, solidsOf, stepsIn, UND
 import { FORE, layoutOf, RISE } from './layout';
 import { TALL, WINDOWS, type Spot2 } from './pictures';
 import { KINDS, LEAST } from './places';
+import { fillAlcove, hangDoors, wallUp } from './falseWays';
 import { sightsOf } from './sights';
 import { frontSteps, stitch } from './stitch';
 
@@ -327,6 +328,20 @@ export function raise(b: Builder, seed: number, stretch: number, width: number, 
       const [x, z] = [mx + side * sx * 4.3 + Math.sin(turn) * 0.75, mz + side * sz * 4.3 + Math.cos(turn) * 0.75];
       b.banner(x, level(floor) + 5.5, z, turn, 1.9, 4.3, banners, 1);
     }
+  }
+  // Ways that lead nowhere: closed doors, and alcoves with something in them to walk up to. Or they are walled up.
+  for (const { floor, cell, side, hole, look } of dressed.blind.values()) {
+    if (!look) continue;
+    const { from, to: until } = storeys.cells.get(cell)!.sides[side];
+    const [x, z] = to(middleOf([from, until]));
+    const room = storeys.at(floor, cell);
+    const sky = room && room !== 'solid' && sights.dark.day[numberOf(room)] ? 0.14 : 0.35;
+    const at = { x, y: level(floor), z, turn: facingOf([from, until]), sky };
+    const arch = { width: hole.width * ACROSS, springing: hole.springing * UNIT, top: hole.top * UNIT };
+    const dice = hash01(deriveSeed(seed, `${stretch} alcove ${floor} ${cell}`) % 100003, 7);
+    if (look === 'door') hangDoors(b, at, arch);
+    else if (look === 'stones') wallUp(b, at, arch, dice);
+    else fillAlcove(b, at, dice, banners);
   }
   const windowed = new Set(dressed.windows.map(({ cell, side }) => `${cell} ${side}`));
   for (const room of plan.rooms) {

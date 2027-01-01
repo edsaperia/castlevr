@@ -32,7 +32,8 @@ const lists = {
       if (!GATES[0].test(code)) throw new Error('The light through the gates is made some other way now.');
       if (!BOARDS[0].test(code)) throw new Error('Doors that lead nowhere are made some other way now.');
       if (!code.includes(POST[0])) throw new Error('The posts of low walls are made some other way now.');
-      return code.replace(...GATES).replace(...BOARDS).replace(POST[0], () => POST[1]);
+      if (!code.includes(TOLD[0])) throw new Error('What a castle tells of itself is told some other way now.');
+      return code.replace(...GATES).replace(...BOARDS).replace(...TOLD).replace(POST[0], () => POST[1]);
     }
     if (path.endsWith('/architecture/planCells.ts')) {
       const code = readFileSync(path, 'utf8');
@@ -49,8 +50,11 @@ const lists = {
 };
 /** Castles over there have gates on their lowest storey alone. */
 const GATES = [/for \(const \{ cell \} of this\.plan\.gates\) \{([\s\S]*?)isGate\(1, side\)\)!?;([\s\S]*?)at\(1, cell\)([\s\S]*?)gateSide, 0, 1\.7/, 'for (const { cell, floor } of this.plan.gates) {$1isGate(floor, side))!;$2at(floor, cell)$3gateSide, (floor - 1) * FLOOR, (floor - 1) * FLOOR + 1.7'];
-/** What is behind the planks of doors that lead nowhere, which are not here: it is boarded up itself. */
-const BOARDS = [/(blindBack\(maker: [\s\S]*?panel\(maker, )'Wrought iron'/, "$1'Rough timber'"];
+/** What fills the ways that lead nowhere: doors in the great rooms, and elsewhere an alcove, or rough stone. What stands or hangs in them is made here. */
+const BOARDS = [/(private blindBack\([^)]*\)) \{([\s\S]*?)panel\(maker, 'Wrought iron', frame, near, far, 0\.004, /, `$1 {
+    const { floor, cell, side, style } = arguments[2];
+    const look = arguments[2].look = style.isGrand ? 'door' : this.chance(\`filled \${floor} \${cell} \${side}\`) < 0.35 ? 'stones' : 'alcove';$2panel(maker, look === 'door' ? 'Wrought iron' : look === 'stones' ? 'Rubble wall' : 'Carved stone', frame, near, far, 0.004, `];
+const TOLD = ['storeys, rooms, roomNumbers, outside,', 'storeys, rooms, roomNumbers, outside, blind: this.blind,'];
 /**
  * A post where low walls end or turn is made over there by the cells that have the corner, each its own share. At the edge of a castle that is
  * half a post, cut off flat and hollow, with its cap like a splinter over the wall. Here it is a whole one, a little smaller, just inside.
