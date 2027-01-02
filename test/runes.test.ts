@@ -92,16 +92,19 @@ describe('the hands on the ring', () => {
     const none = () => {};
     const ring = createRing({ stand, tell: none, buzz: none, glows: { mesh: new THREE.Mesh(), begin: none, add: none, end: none }, sounds: { play: () => none } as never });
     const head = { at: new THREE.Vector3(0, 1.6, 0), way: new THREE.Quaternion() };
-    const pointers = [0, 1].map((k) => { const one = new THREE.Object3D(); one.position.set(k ? 0.2 : -0.2, 1.1, -0.15); stand.add(one); return one; });
+    const pointers = [0, 1].map((k) => { const one = new THREE.Object3D(); one.position.set(k ? 0.2 : -0.2, 1.4, -0.2); stand.add(one); return one; });
     /** Points a hand at the strokes, so far round from the top and clockwise. */
     const point = (k: number, angle: number) => {
-      const to = ring.object.localToWorld(new THREE.Vector3(Math.sin(angle) * 0.44, Math.cos(angle) * 0.44, -0.02));
+      const to = ring.object.localToWorld(new THREE.Vector3(Math.sin(angle) * 0.54, Math.cos(angle) * 0.54, -0.35));
       pointers[k].lookAt(to.sub(pointers[k].position).negate().add(pointers[k].position));
       pointers[k].updateMatrixWorld(true);
     };
     const pass = (seconds = 0.3) => { for (let t = 0; t < seconds; t += 1 / 72) ring.draw(1 / 72, { head, pointers, isInHeadset: true, isOn: true }); };
     const [right, left] = [Math.PI / 2, -Math.PI / 2];
     pass();
+    // Its bottom is before the navel, and its top over the head.
+    const [bottom, top] = [-1, 1].map((up) => ring.object.localToWorld(new THREE.Vector3(0, up * 0.64, -0.35)));
+    expect([bottom.y, top.y].map((y) => Math.round(y * 10) / 10)).toEqual([1, 2.2]);
     point(0, left); point(1, left); pass();
     expect([ring.press(0), ring.press(1)]).toEqual([false, false]);
     point(1, right + 0.35); pass();
@@ -114,11 +117,6 @@ describe('the hands on the ring', () => {
     point(1, right + 1.4); pass();
     expect(ring.turned()).toBe(2);
     expect([ring.release(1), ring.release(1)]).toEqual([true, false]);
-    // One stands in it: its bottom is before one, its top behind, and it is not much under or over the navel.
-    const [bottom, top] = [-1, 1].map((up) => ring.object.localToWorld(new THREE.Vector3(0, up * 0.52, 0)));
-    expect(bottom.z).toBeLessThan(-0.4);
-    expect(top.z).toBeGreaterThan(0.4);
-    for (const { y } of [bottom, top]) expect(Math.abs(y - 1)).toBeLessThan(0.25);
   });
 });
 
