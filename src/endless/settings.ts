@@ -12,8 +12,8 @@ export const LENGTH = 72;
 export const STRIP = 24;
 /** How many castles have eight sides, and how many cells of 6 metres longer than broad the others may be. */
 export const CASTLE = { round: 0.4, lengths: [-2, 0, 0, 2] };
-/** How far it is from one castle to the next, the way to the first one, how often two are near each other, and how long the way is then before and after. */
-export const GAPS = { least: 30, most: 300, first: 144, short: 0.28, apart: 126 };
+/** How far it is from one castle to the next, the way from the rotunda that it starts with to the first one, how often two are near each other, and how long the way is then before and after. */
+export const GAPS = { least: 30, most: 300, first: 96, short: 0.28, apart: 126 };
 /** How far before the player and behind them there are sections. */
 export const AHEAD = 220;
 export const BEHIND = 100;
@@ -25,4 +25,4 @@ export const fitWidth = (width: number) => Math.round(Math.min(WIDTH.most, Math.
 /** How broad, deep and high the machines are that mechs come out of, and how much floor there is round them, in metres. */
 export const WORKS = { wide: 5.4, deep: 4.2, high: 5, free: 3, /** The tallest that goes through its mouth. */ lets: 3.4 };
 /** One more each time that the same seed no longer makes the same bridge: `test/generation.test.ts` says when. The names of spots hold it. */
-export const GENERATION = 5;
+export const GENERATION = 6;

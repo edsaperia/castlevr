@@ -10,10 +10,10 @@ export const PACE = 3.5;
 const AT_REST = 0.15;
 
 /** How far the left stick takes the player, in metres. `yaw` is the way they look, 0 along -z and growing to their left. */
-export function stepOf(stick: { x: number; y: number }, yaw: number, seconds: number): { x: number; z: number } {
+export function stepOf(stick: { x: number; y: number }, yaw: number, seconds: number, pace = PACE): { x: number; z: number } {
   const push = Math.min(Math.hypot(stick.x, stick.y), 1);
   if (push < AT_REST) return { x: 0, z: 0 };
-  const far = ((push - AT_REST) / (1 - AT_REST)) * PACE * seconds / Math.hypot(stick.x, stick.y);
+  const far = ((push - AT_REST) / (1 - AT_REST)) * pace * seconds / Math.hypot(stick.x, stick.y);
   // A stick pushed forward reads as less than 0, and forward is -z.
   const [aside, back] = [stick.x * far, stick.y * far];
   return { x: aside * Math.cos(yaw) + back * Math.sin(yaw), z: back * Math.cos(yaw) - aside * Math.sin(yaw) };

@@ -6,8 +6,10 @@ import { shieldMaterial, shieldOf, shieldShape } from './shields';
 
 /** How far off it is in the view, and how far to a side the wheel's rim goes, in grid units. */
 const [OFF, ROUND] = [1.3, 0.5];
-/** It goes along the top of the picture on a screen, this share of the way up. In a headset nobody sees right to the edge, so there it is so far up, in turns of the eye. */
-const TOP = { screen: 0.9, headset: (28 * Math.PI) / 180 };
+/** It goes along inside the top of the ring of runes: on a screen this share of the way up, and in a headset so far up, in turns of the eye. */
+const TOP = { screen: 0.47, headset: (17 * Math.PI) / 180 };
+/** The castle is shown only to whoever is turned so far from the way forwards, in radians: the others see where they are going. */
+const ASTRAY = [0.5, 0.85] as const;
 const SHIELD = { high: 0.08, apart: 0.08, under: 0.105 };
 /** Seconds in which a shield comes, or goes as its factory breaks. */
 const FADES = 0.7;
@@ -15,7 +17,9 @@ const FADES = 0.7;
 /** Where the castle is on the wheel for somebody turned so far to the left of the way forwards: how far to the right, from -1 to 1, and how much of it is seen. */
 export function onWheel(turn: number): { aside: number; there: number } {
   const ahead = Math.cos(turn);
-  return { aside: Math.sin(turn), there: ahead <= 0 ? 0 : Math.min(1, ahead * 1.25) ** 1.5 };
+  const off = Math.abs(Math.atan2(Math.sin(turn), ahead));
+  const part = Math.max(0, Math.min(1, (off - ASTRAY[0]) / (ASTRAY[1] - ASTRAY[0])));
+  return { aside: ahead < 0 ? Math.sign(Math.sin(turn) || 1) : Math.sin(turn), there: part };
 }
 
 function castlePicture(): THREE.CanvasTexture {
@@ -80,7 +84,7 @@ export function createBearings(head: THREE.PerspectiveCamera) {
       const { aside, there } = onWheel(Math.atan2(-ahead.x, -ahead.z));
       castle.position.set(aside * ROUND, up, -OFF);
       // As on a rim, it is narrower at the sides.
-      castle.scale.set(Math.max(0.25, Math.sqrt(1 - aside * aside)), 1, 1);
+      castle.scale.set(Math.max(0.6, Math.sqrt(1 - aside * aside)), 1, 1);
       castle.material.opacity = isOneWay ? 0.9 * there : 0;
       const now = factories.map(({ key }) => key).join();
       if (factories.length && now !== keys) { keys = now; for (const one of shields) one.material.opacity = 0; }

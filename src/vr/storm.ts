@@ -10,16 +10,16 @@ import { createArcs } from './arcs';
 import { createClouds, sizeAt, type Cloud, type Gap, type Spot } from './clouds';
 import type { Glows } from './glows';
 import { createLeap, isDownwards, LEAP_COSTS, type Leapt } from './leap';
-import { createShard, TIP, type Shard } from './shards';
+import { createShard, HAND_TIP, type Shard } from './shards';
 import type { SentriesShown } from './sentriesShown';
 import type { Sounds } from './sounds';
 
 /** A brilliant white, with only a breath of blue in the glow round it. */
 const LIGHTNING = new THREE.Color(0xeef4ff);
 /** What blooms round it is a little bluer. */
-const BLOOM = new THREE.Color(0.55, 0.72, 1);
-/** Each cloud gives one bolt, and this is the most that are held. */
-export const MOST_BOLTS = 30;
+export const BLOOM = new THREE.Color(0.55, 0.72, 1);
+/** The most bolts that anybody can hold, with all the runes there are for it. */
+export const MOST_BOLTS = 40;
 /** Seconds that a bolt let go is seen, and the least from one to the next: a light must never flash more than three times a second. */
 const SHOT = 0.35;
 const BETWEEN_SHOTS = 0.45;
@@ -68,7 +68,7 @@ function cloudGeometry(rng: Rng, grand: number): THREE.BufferGeometry {
   return mergeGeometries(balls.map(({ x, y, z, r }) => new THREE.IcosahedronGeometry(r * s, 1).translate(x * s, (y - high / 2) * s, z * s)));
 }
 
-const cloudMaterial = () => new THREE.ShaderMaterial({
+export const cloudMaterial = () => new THREE.ShaderMaterial({
   uniforms: { daylight: { value: 1 }, lit: { value: 0 }, there: { value: 0 }, glow: { value: LIGHTNING } },
   transparent: true,
   depthWrite: false,
@@ -125,6 +125,10 @@ export interface Storm {
   hold(still: boolean): void;
   /** Shakes both hands, as the player is hit. */
   shake(): void;
+  /** Shakes one of them, if the headset can. */
+  buzz(hand: number, strength: number, ms: number): void;
+  /** Lights up what is about a place, in grid units, with the lamp of the bolts, for one picture. */
+  shine(at: THREE.Vector3, bright: number): void;
   /** How many bolts are held. */
   power(): number;
   /** Makes a sentry without the hands' gesture, turns it into another, or takes it back. A trigger throws it. */
@@ -159,13 +163,18 @@ export interface StormParts {
   head: THREE.Object3D;
   /** Hears that there are too few bolts for a sentry, or for a jump. */
   tooFew(wanted: 'sentry' | 'jump'): void;
+  /** How many bolts the player can hold, and how many each cloud gives them. */
+  carries(): number;
+  yields(): number;
+  /** Whether a trigger that is pulled, or let go, is for something else: then a hand does nothing with it. */
+  isTaken(hand: number, isDown: boolean): boolean;
   /** Whether a thunder jump can be made now. */
   mayLeap(): boolean;
   /** Hears of one, where the hands point that made it: none if it was a key. It is told as `isSecond` if the other hand had gone before. */
   leapt(ways: readonly THREE.Vector3[], strength: number, by: 'both' | 'one' | 'key', isSecond: boolean, hand: number): void;
 }
 
-export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, mayLeap, leapt }: StormParts): Storm {
+export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, carries, yields, isTaken, mayLeap, leapt }: StormParts): Storm {
   const object = new THREE.Group();
   const sky = createClouds(Math.random, placeOne, placeNeeded);
   const own = createRng(5);
@@ -190,12 +199,13 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   object.add(nearLamp, farLamp, arcs.object);
 
   const hands: Hand[] = [];
+  const shone = { at: new THREE.Vector3(), bright: 0 };
   /** Bolts that are held, without what still pours. */
   let bolts = 0;
   /** Those that pour, each with its own arcs. */
   interface Pour { cloud: Cloud; hand: Hand; isOver: boolean; /** Where the hand was. */ held: THREE.Vector3; slot: number }
   let pours: Pour[] = [];
-  const powerNow = () => pours.reduce((sum, { cloud }) => sum + cloud.drained, bolts);
+  const powerNow = () => pours.reduce((sum, { cloud }) => sum + cloud.drained * yields(), bolts);
   let sinceThunder = Infinity;
   /** The bolts that are seen: one, or two at once of a jump, each with its own arcs. */
   interface Shot { hand: Hand; at: THREE.Vector3; facing: THREE.Vector3; age: number; hasGhost: boolean; bright: number; lines: readonly [number, number]; struck: readonly [number, number] }
@@ -210,7 +220,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   const [fizz, hum] = [sounds.goingOn('fizz'), sounds.goingOn('fizz')];
 
   /** The point of a hand's crystal, where all that it does starts and ends. */
-  const tipOf = ({ grip }: Hand, to: THREE.Vector3) => grip.localToWorld(to.set(0, 0, -TIP));
+  const tipOf = ({ grip }: Hand, to: THREE.Vector3) => grip.localToWorld(to.set(0, 0, -HAND_TIP));
   const aim = ({ pointer }: Hand) => {
     aimOf(pointer).getWorldPosition(from);
     aimOf(pointer).getWorldDirection(pointing).negate();
@@ -219,7 +229,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     aim(hand);
     if (isAimedAt(from, pointing)) return undefined;
     // Whoever has all that they can hold leaves the rest for later.
-    if (bolts + pours.length >= MOST_BOLTS) return undefined;
+    if (bolts + pours.length * yields() >= carries()) return undefined;
     from.multiplyScalar(METRES_PER_UNIT);
     return sky.pointedAt(from, pointing, (at) => canSee(from, at));
   }
@@ -231,6 +241,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   let [isStill, isLimp] = [false, false];
   function pull(hand: Hand) {
     if (isStill || isLimp) return;
+    if (!chamber.isGoing() && !(aim(hand), isAimedAt(from, pointing)) && isTaken(hands.indexOf(hand), true)) return;
     const kind = chamber.kind();
     const came = chamber.press(hands.indexOf(hand), apartNow(), bolts);
     if (came === 'thrown' && kind) return letGo(kind, hand);
@@ -250,7 +261,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   }
   const leap = createLeap();
   let endHum = () => {};
-  const giveBack = (many: number) => { bolts = Math.min(MOST_BOLTS, bolts + many); };
+  const giveBack = (many: number) => { bolts = Math.max(bolts, Math.min(carries(), bolts + many)); };
   function dropLeap() {
     if (leap.isBusy()) endHum();
     if (leap.drop()) giveBack(LEAP_COSTS);
@@ -365,6 +376,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   }
   function release(hand: Hand) {
     hand.isSweeping = false;
+    if (isTaken(hands.indexOf(hand), false)) return;
     const kind = chamber.kind();
     const came = chamber.release(hands.indexOf(hand), apartNow());
     if (came === 'thrown' && kind) letGo(kind);
@@ -551,6 +563,8 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       leaps(leap.key(isDown, bolts));
     },
     refund,
+    buzz(k, strength, ms) { if (hands[k]) buzz(hands[k], strength, ms); },
+    shine(at, bright) { shone.at.copy(at); shone.bright = bright; },
     shake() { for (const hand of hands) buzz(hand, 0.9, 250); },
     give: giveBack,
     dropLeap,
@@ -583,7 +597,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       if (isBuzzing) sinceBuzz = 0;
       for (const pour of pours) {
         if (pour.cloud.state !== 'draining') {
-          bolts = Math.min(MOST_BOLTS, bolts + 1);
+          giveBack(yields());
           continue;
         }
         if (isBuzzing) buzz(pour.hand, 0.5 + 0.5 * Math.random(), 110);
@@ -619,6 +633,11 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
         near = 0.6 * charge;
         nearLamp.position.copy(palm);
       }
+      if (shone.bright > far) {
+        far = shone.bright;
+        farLamp.position.copy(shone.at);
+      }
+      shone.bright = 0;
       nearLamp.intensity = near * unit ** FALLS;
       farLamp.intensity = far * unit ** FALLS;
 
@@ -637,7 +656,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
           tease(cloud, aimed.size);
           aimed.add(cloud);
         }
-        hand.shard.draw(Math.min(1, Math.sqrt(power / MOST_BOLTS) + (isPouring ? 0.4 : 0)), cloud ? 1 : 0, daylight);
+        hand.shard.draw({ bolts: power, holds: carries(), pours: isPouring ? 0.4 : 0, aim: cloud ? 1 : 0, daylight }, seconds);
         if (isHeld && !hasBoth && power >= 0.99 && !isPouring) drawHeld(hand, (hand === hands[0] ? ARCS.left : ARCS.right)[0]);
       }
       teased = aimed;

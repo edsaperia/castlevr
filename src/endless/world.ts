@@ -21,6 +21,9 @@ export const widthOf = (seed: number, number: number, width: number) => fitWidth
 
 interface Standing { made: Made; solids: Solid[]; cells: number[]; slates: { solids: Set<Solid>; cells: number[] }; spots: number[]; treasures: Place[] }
 
+/** How far behind the middle of the rotunda one wakes, in metres: still in the innermost ring of its circle. */
+const WAKES_BY = 3;
+
 /** `seed` is the one that its sections are made from. */
 export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false) {
   const PART = 2;
@@ -216,6 +219,8 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
     },
     /** The start of a section, in the open. */
     entryOf(number: number): Place {
+      // It all starts in the middle of the rotunda, but for a step or two: the bolt that wakes one strikes right there.
+      if (number === 0) return { x: 0, y: baseAt(0), z: startOf(seed, 0) - partOf(seed, 0).long / 2 + WAKES_BY };
       const row = (standing.get(number)?.spots ?? []).map((k) => spots[k]).filter(({ size, z, y }) => size > 0 && Math.abs(y - baseAt(number)) < 0.2 && Math.abs(z - (startOf(seed, number) - 3)) < 1.6);
       const { x, y, z } = row.sort((p, q) => Math.abs(p.x) - Math.abs(q.x))[0] ?? { x: 0, y: baseAt(number), z: startOf(seed, number) - 3 };
       return { x, y, z };

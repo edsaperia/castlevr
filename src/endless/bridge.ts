@@ -12,9 +12,11 @@ import { metres } from '../scale';
 import { deriveSeed } from '../materials/noise';
 import type { FireSpot, LampSite } from '../vr/lamps';
 import type { Loot, Piece } from '../vr/loot';
+import { anyShape } from '../vr/runes';
 import { camouflages } from '../mechs/models';
 import { factionsOf } from './factions';
 import { createFogBank } from './fogBank';
+import { createMagicCircle } from './magicCircle';
 import { createHouseSets, HOUSE_STONED, SETS } from './houseSets';
 import { landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
@@ -57,7 +59,7 @@ interface Shown { sights?: Sights; /** Pictures since it last moved or had somet
 
 export type Bridge = ReturnType<typeof createBridge>;
 
-export function createBridge(library: MaterialLibrary, kinds: number, send: (texture: THREE.Texture) => void) {
+export function createBridge(library: MaterialLibrary, send: (texture: THREE.Texture) => void) {
   const object = new THREE.Group();
   object.name = 'endless bridge';
   /** What throws its shadows: seen only while those are drawn. */
@@ -88,6 +90,9 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   object.add(sea);
   const fogBank = createFogBank(uniforms);
   object.add(fogBank.object);
+  /** It is made for one width, and is as large as that is wanted. */
+  const magic = createMagicCircle(108);
+  object.add(magic.mesh);
   const spans: Spans = { ...Object.fromEntries(NAMES.map((name) => [name, library.span(name)])), Dyed: library.span('Carved stone') };
   const plainOf = (name: Lot['name'], stretch: number) => (name === 'Water' ? water : name === 'Flowers' ? flowers : name === 'Glass' ? glass : name === 'Cloth' ? cloth : name === 'Dyed' ? stoneMaterial(library, 'Carved stone') : stoneMaterial(isStoned(name) ? houses.libraryOf(stretch) : library, name));
   /** Where two of them are in the very same place, the one that is later in the list is seen, and neither flickers through the other. */
@@ -212,7 +217,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     return wanted.find((number) => !shown.has(number) && !ready.some((made) => made.number === number));
   };
 
-  // ---------------------------------------------------------------- treasures: the same ones in the same places, but for those taken
+  // ---------------------------------------------------------------- scrolls: the same ones in the same places, but for those taken
   const taken = new Set<string>();
   let lying: { key: string; piece: Piece }[] = [];
   let lyingFor = '';
@@ -226,20 +231,22 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     isShut,
     get pieces() { return lying.filter(({ piece }) => bridge.world.isUpAt!(piece.at)).map(({ piece }) => piece); },
     found: () => taken.size,
-    pass(seconds, player) {
+    pass(seconds) {
       const key = [...bridge.standing.keys()].join();
       if (key !== lyingFor) {
         lyingFor = key;
         const before = new Map(lying.map((one) => [one.key, one]));
         lying = [...bridge.standing].flatMap(([number, { treasures }]) => treasures.map((at, k) => ({ key: `${number} ${k}`, at })))
           .filter((one) => !taken.has(one.key))
-          .map(({ key: own, at }) => before.get(own) ?? { key: own, piece: { kind: Math.floor(createRng(deriveSeed(seed, `kind ${own}`))() * kinds), at, age: 0 } });
+          .map(({ key: own, at }) => before.get(own) ?? { key: own, piece: { shape: anyShape(createRng(deriveSeed(seed, `kind ${own}`))), at, age: 0 } });
       }
       for (const { piece } of lying) piece.age += seconds;
-      const k = lying.findIndex(({ piece: { at } }) => Math.hypot(at.x - player.x, at.z - player.z) < 1.4 && Math.abs(at.y - player.y) < 1.5);
-      if (k < 0) return undefined;
+    },
+    take(piece) {
+      const k = lying.findIndex((one) => one.piece === piece);
+      if (k < 0) return;
       taken.add(lying[k].key);
-      return lying.splice(k, 1)[0].piece;
+      lying.splice(k, 1);
     },
   };
 
@@ -260,6 +267,11 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
     lands: bridge.lands,
     safeBy: bridge.safeBy,
     entryOf: bridge.entryOf,
+    /** The middle of the rotunda, in metres, while that stands. */
+    rotunda() {
+      const first = shown.get(0);
+      return first && { x: 0, y: first.group.position.y / metres(1), z: startOf(seed, 0) - width / 2, width };
+    },
     sites: () => sites,
     fires: () => fires,
     /** Everywhere that a cloud may gather over. */
@@ -343,7 +355,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       return false;
     },
     /** `eye` is where the player looks from, in metres. */
-    draw(seconds: number, passed: number, eye: Place, sky: { horizon: THREE.Color; light: number; fog: { near: number; far: number } }) {
+    draw(seconds: number, passed: number, eye: Place, struck: number, sky: { horizon: THREE.Color; light: number; fog: { near: number; far: number } }) {
       uniforms.time.value = seconds;
       uniforms.horizon.value.copy(sky.horizon);
       uniforms.light.value = sky.light;
@@ -365,6 +377,14 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       sea.position.z = metres(eye.z) + 2.9;
       // Its pattern is the same again after so far, and small numbers are kept.
       (sea.material.uniforms.moved.value as THREE.Vector2).set(sea.position.x, sea.position.z);
+      const start0 = shown.get(0);
+      // Too small to see where there is none, for its shader to be there from the first.
+      magic.mesh.visible = !!start0;
+      if (start0) {
+        magic.mesh.position.set(0, start0.group.position.y + metres(0.02), metres(startOf(seed, 0) - width / 2));
+        magic.mesh.scale.setScalar(metres(width / 108));
+        magic.draw(seconds, struck);
+      }
       let room = SLICE;
       looker.set(eye.x, eye.y, eye.z).multiplyScalar(metres(1));
       const here = Math.max(0, numberAt(seed, eye.z));

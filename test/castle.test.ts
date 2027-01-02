@@ -54,9 +54,11 @@ it('takes one bolt to fell a small mech, and more the larger it is', () => {
   expect(takes[takes.length - 1]).toBe(5);
 });
 
-it('shows the way on in the middle when one looks along it, to the side that one has to turn to, and not at all behind', () => {
-  expect(onWheel(0)).toEqual({ aside: 0, there: 1 });
+it('shows the way on, to the side that one has to turn to, to whoever does not look along it already', () => {
+  // Whoever goes the right way need not be told.
+  expect(onWheel(0)).toEqual({ aside: 0, there: 0 });
   expect(Math.sign(onWheel(0.5).aside)).toBe(-Math.sign(onWheel(-0.5).aside));
-  expect(onWheel(0.8).there).toBeLessThan(1);
-  expect(onWheel(Math.PI).there).toBe(0);
+  expect(onWheel(0.7).there).toBeLessThan(1);
+  expect(onWheel(Math.PI).there).toBe(1);
+  expect(Math.abs(onWheel(2).aside)).toBe(1);
 });

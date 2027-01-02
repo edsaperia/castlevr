@@ -13,6 +13,7 @@ import { metres } from '../scale';
 import type { Flame } from './builder';
 import { buildSection, type Order } from './section';
 import { partOf, RISE, setWidth } from './layout';
+import { scrollsOf } from './rotunda';
 import { slatesOf } from './slates';
 import { WORKS } from './settings';
 
@@ -51,12 +52,12 @@ export interface Made {
   works: { at: Place; turn: number; mouth: number; most: number; /** Which of the two factions it is of. */ which: 0 | 1 }[];
   /** Where there is room for a giant, in the halls and courts of a castle. */
   halls: number[];
-  /** Where treasures lie, from the same seed each time. */
+  /** Where scrolls lie, from the same seed each time. */
   treasures: Place[];
 }
 
-/** How many treasures there are in a castle at least, and at most. */
-export const TREASURES = { least: 3, most: 30 };
+/** How many scrolls there are in a castle at least, and at most. */
+export const TREASURES = { least: 3, most: 5 };
 /** Of whatever has fewer corners than this in a section, there is one piece and not one for each block: each piece costs as much to ask for as a thousand corners. */
 const LITTLE = 6000;
 /** Each of the two factions of a castle has so many machines there. */
@@ -205,7 +206,7 @@ function together(pieces: readonly Piece[]): Piece[] {
 
 export function makeSection(order: Order, spans: Spans): Made {
   setWidth(order.bridge);
-  const { long, castle, stretch, base } = partOf(order.seed, order.number);
+  const { long, castle, stretch, base, theme } = partOf(order.seed, order.number);
   const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, nooks, groups } = buildSection(order, (name) => spans[name] ?? 1);
   const pieces = mason.shapes(LITTLE).map(([key, shape]): Piece => { const [strip, name, block] = key.split('|'); return { strip, name, shape, rooms: groups.get(block) }; });
   const slates = slatesOf(pieces.filter(({ name }) => name === 'Roof slates').map(({ shape }) => shape));
@@ -267,7 +268,9 @@ export function makeSection(order: Order, spans: Spans): Made {
   const treasures: Place[] = [];
   const put = ({ x, y, z }: Place, apart: number) => { if (treasures.length < TREASURES.most && treasures.every((other) => Math.hypot(other.x - x, other.z - z, other.y - y) > apart)) treasures.push({ x, y, z }); };
   const own = spots.filter((_, k) => steps[k] > 0);
-  for (const nook of nooks) {
+  if (theme === 'rotunda') treasures.push(...scrollsOf(order.width));
+  // Any of its dead ends, and not the first few.
+  for (const nook of nooks.map((one) => ({ one, by: rng() })).sort((p, q) => p.by - q.by).map(({ one }) => one)) {
     const near = own.filter(({ x, y, z }) => Math.abs(y - nook.y) < 0.2 && Math.hypot(x - nook.x, z - nook.z) < 3).sort((p, q) => Math.hypot(p.x - nook.x, p.z - nook.z) - Math.hypot(q.x - nook.x, q.z - nook.z))[0];
     if (near) put(near, 3);
   }

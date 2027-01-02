@@ -149,16 +149,16 @@ describe('the mechs', () => {
   });
 });
 
-describe('the loot', () => {
-  it('is always so many pieces, and another comes for each that is found', () => {
+describe('the scrolls of the labyrinth', () => {
+  it('is always so many pieces, and another comes for each that is taken', () => {
     const start = { x: 0, y: 0, z: -9 };
-    const loot = createLoot(createRng(4), 30, start);
-    expect(loot.pass(0.1, start)).toBeUndefined();
+    const loot = createLoot(createRng(4), start);
+    loot.pass(0.1, start);
     for (let k = 1; k < 40; k++) {
       expect(loot.pieces).toHaveLength(PIECES);
-      expect(new Set(loot.pieces.map(({ kind }) => kind)).size).toBe(PIECES);
       const piece = loot.pieces[k % PIECES];
-      expect(loot.pass(0.1, { ...piece.at, x: piece.at.x + 1 })).toBe(piece);
+      loot.take(piece);
+      expect(loot.pieces).not.toContain(piece);
       expect(loot.found()).toBe(k);
       loot.pass(0.1, piece.at);
     }

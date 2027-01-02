@@ -1,14 +1,14 @@
-// What becomes of a thunder jump when one trigger is let go and not the other: the mage spins, and the player sees it from behind, as their own
+// What becomes of a thunder jump when one trigger is let go and not the other: the golem spins, and the player sees it from behind, as their own
 // view must never be turned for them. Letting the other go in time saves it. In metres and seconds.
 import * as THREE from 'three';
 import type { Place } from '../maze/walking';
-import { MIDDLE } from './mage';
+import { MIDDLE } from './golem';
 
 /** Turns a second, for the weakest throw and what the strongest has on top. */
 const SPINS = [0.75, 0.45] as const;
-/** How far behind the mage the view comes to be, and over it; the seconds that it stays where it was, and how fast it comes after then. */
+/** How far behind the golem the view comes to be, and over it; the seconds that it stays where it was, and how fast it comes after then. */
 const VIEW = { behind: 3.4, over: 1.1, waits: 0.12, follows: 4, /** It never gets further than this from where it would be, once it goes. */ most: 2.2 };
-/** Seconds that the mage may be out of sight before the view cuts to it. */
+/** Seconds that the golem may be out of sight before the view cuts to it. */
 const HIDDEN = 0.3;
 /** How high its middle is as it lies, the longest that it stays down, and how long it takes to get up. */
 const [LYING, DOWN, RISES] = [0.4, 2.6, 0.5];
@@ -19,7 +19,7 @@ const RESTS = 1;
 
 export type StuntMode = 'off' | 'spins' | 'saved' | 'limp' | 'rises';
 
-/** What a save is called, by the whole turns that came before it and whether it threw the mage back where it came from. Nothing for none at all. */
+/** What a save is called, by the whole turns that came before it and whether it threw the golem back where it came from. Nothing for none at all. */
 export function trickOf(turns: number, isBack: boolean): string | undefined {
   const whole = Math.floor(turns + 0.3);
   const name = whole < 1 ? undefined : whole < 2 ? 'Corkscrew' : whole < 3 ? 'Double corkscrew' : 'Triple corkscrew';

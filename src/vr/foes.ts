@@ -167,7 +167,7 @@ export interface Foe {
 }
 export interface Shot { kind: Exclude<Gun, 'minigun'> | 'bullet'; at: Place; /** Metres a second. */ way: Place; left: number; hue?: number }
 export interface Player { /** Their eyes. */ eye: Place; /** The height of the floor that they stand on. */ floor: number; /** The way they look. */ look: Place }
-export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' ; foe: Foe } | { kind: 'lands' | 'pings' | 'bounces' | 'hurts'; at: Place };
+export type Happening = { kind: 'steps' | 'shoots' | 'spins' | 'fires' ; foe: Foe } | { kind: 'lands' | 'pings' | 'bounces'; at: Place } | { kind: 'hurts'; at: Place; /** Somewhere on the side that it came from. */ from: Place };
 
 const within = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(least, most));
 export const turned = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -697,7 +697,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
       }
       shot.left = 0;
       if (blast) tell({ kind: 'lands', at: shot.at });
-      if (hits || (blast && farOf() < blast)) tell({ kind: 'hurts', at: shot.at });
+      if (hits || (blast && farOf() < blast)) tell({ kind: 'hurts', at: shot.at, from: hits ? { x: x - shot.way.x, y: y - shot.way.y, z: z - shot.way.z } : shot.at });
       else if (!blast) tell({ kind: 'pings', at: shot.at });
     }
     if (shot.left <= 0) return;
@@ -705,7 +705,7 @@ export function createFoes(rng: Rng, kinds: readonly FoeKind[], first: World = L
     // Its time is up in the air: what can burst does.
     if (shot.left <= 0 && blast) {
       tell({ kind: 'lands', at: shot.at });
-      if (farOf() < blast) tell({ kind: 'hurts', at: shot.at });
+      if (farOf() < blast) tell({ kind: 'hurts', at: shot.at, from: shot.at });
     }
   }
 

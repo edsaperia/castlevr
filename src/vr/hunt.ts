@@ -67,8 +67,8 @@ export interface Hunt {
   object: THREE.Object3D;
   /** Breaks up what a bolt hits: where it hit, if it did. In grid units. */
   strike(from: THREE.Vector3, way: THREE.Vector3, farthest: number): THREE.Vector3 | undefined;
-  /** `hurt` is called as a shot hits the player. */
-  draw(seconds: number, player: Player | undefined, hurt: () => void): void;
+  /** `hurt` is called as a shot hits the player, with somewhere on the side that it came from. */
+  draw(seconds: number, player: Player | undefined, hurt: (from: Place) => void): void;
   /** A burst has spread so wide round here, in metres, and breaks up what it reaches. Whom it has struck already is in `struck`. */
   ring(place: Place, wide: number, high: number, struck: Set<unknown>): void;
   foes: ReturnType<typeof createFoes>;
@@ -382,14 +382,14 @@ export function createHunt(models: readonly MechModel[], glows: Glows, sounds: S
           else if (isFriendly && told.kind === 'pings') burstAt(told.at, 2);
           else if (told.kind === 'lands') sounds.play('blast', 1, 1.5, spark(told.at, 2.6));
           else if (told.kind === 'pings') spark(told.at, 0.5);
-          else {
+          else if (told.kind === 'hurts') {
             hurtFor = HURTS;
             red.material.uniforms.hue.value.setRGB(...(isFriendly ? [1, 0.22, 0.55] as const : [0.7, 0.02, 0] as const));
             // A burst knocks the breath out of them once, and not ten times a second.
             if (sinceOof < (isFriendly ? AWWS : OOFS)) continue;
             sinceOof = 0;
             sounds.play(`${isFriendly ? 'aww' : 'oof'} ${Math.floor(Math.random() * 3) as 0 | 1 | 2}`, 1, 0.95 + Math.random() * 0.1);
-            hurt();
+            hurt(told.from);
           }
         }
       }

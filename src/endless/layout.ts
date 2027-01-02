@@ -11,7 +11,7 @@ export const RISE = 6;
 /** The levels that a gate may be at. */
 const GATES = [-6, 0, 6, 12] as const;
 
-export type Theme = 'land' | 'lake' | 'spans' | 'wild' | 'castle';
+export type Theme = 'rotunda' | 'land' | 'lake' | 'spans' | 'wild' | 'castle';
 /** Whether a castle comes right after a section, or came right before it, or both. */
 export type Side = 'before' | 'after' | 'both';
 export interface Part {
@@ -79,6 +79,11 @@ function createLayout(seed: number, width: number) {
     // The next gate has to be on a level that a gate may be at.
     while (step && !levelsFrom(step).length) step -= Math.sign(step);
     const many = stretch ? 1 : 0;
+    // It all starts on a rotunda as broad as the bridge.
+    if (!stretch) {
+      parts.push({ number: 0, stretch, parts: 0, theme: 'rotunda', far, long: width, base: 0, climb: 0 });
+      far += width;
+    }
     // Its towers reach a little further than its cells.
     const across = 2 * Math.round((width - 11) / CELL / 2);
     const isRound = across >= 14 && draw('outline', stretch) < CASTLE.round;

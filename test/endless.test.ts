@@ -37,7 +37,7 @@ describe('the endless bridge', () => {
     const from = entryOf(0);
     const steps = stepsFrom(world.spots, spotBy(from), 0);
     const last = entryOf(3);
-    expect(steps[spotBy(last)]).toBeGreaterThan(partOf(1, 3).far / 1.5 - 5);
+    expect(steps[spotBy(last)]).toBeGreaterThan((partOf(1, 3).far - partOf(1, 0).long / 2) / 1.5 - 5);
     const many = world.spots.length;
     remove(0);
     expect(world.isSolid(0, all[0].base - 1, startOf(1, 0) - 3)).toBe(false);

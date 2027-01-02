@@ -17,6 +17,7 @@ import type { Rgb } from '../maze/plan';
 import { landOf } from './lands';
 import { basin, bed, isle, KINDS, LEAST, rotundaAt, statue, type Kind } from './places';
 import { castleOf, raise, wingsOf } from './raise';
+import { rotunda } from './rotunda';
 import { dale, heightOn, runOf, sideParapet, spill, steps, viaduct, wing, WING, wingEnds, type Run, type Wing } from './ground';
 import { FACTIONS, factionsOf } from './factions';
 import { BANNERS, type Spot2 } from './pictures';
@@ -486,10 +487,11 @@ export function buildSection({ seed, number, width, bridge, before, after }: Ord
   const half = width / 2;
   const gaps: Record<-1 | 1, [number, number][]> = { [-1]: [], 1: [] };
   // A castle goes on over the borders within it.
-  const isByCastle = (other: number) => other < 0 || partOf(seed, other).castle !== undefined;
-  if (theme !== 'wild' && theme !== 'castle') pavement(b, half, { z0: -PATH, z1: 0 }, theme !== 'land' || isByCastle(number - 1));
+  const isByCastle = (other: number) => other < 0 || partOf(seed, other).castle !== undefined || partOf(seed, other).theme === 'rotunda';
+  const isPlain = theme !== 'wild' && theme !== 'castle' && theme !== 'rotunda';
+  if (isPlain) pavement(b, half, { z0: -PATH, z1: 0 }, theme !== 'land' || isByCastle(number - 1));
   b.lift = climb;
-  if (theme !== 'wild' && theme !== 'castle') pavement(b, half, { z0: -whole, z1: -whole + PATH }, theme !== 'land' || isByCastle(number + 1));
+  if (isPlain) pavement(b, half, { z0: -whole, z1: -whole + PATH }, theme !== 'land' || isByCastle(number + 1));
   b.lift = 0;
   const wings = (of: number, end: 0 | 1) => { const { first } = layoutOf(seed).stretch(of); return of ? wingsOf(castleOf(seed, of, width), partOf(seed, first).long, end) : []; };
   let beside: Solid[] = [];
@@ -504,6 +506,9 @@ export function buildSection({ seed, number, width, bridge, before, after }: Ord
       body(b, -half, half, made.deep, 0, -z1);
       body(b, -half, half, made.deep, z0, whole + z0);
     }
+  } else if (theme === 'rotunda') {
+    rotunda(b, width);
+    body(b, -half, half, -THICK, -half, whole - half);
   } else if (theme === 'spans') {
     spans(b, width);
     for (const side of [-1, 1]) for (const [from, to] of [[0, -PATH], [-whole + PATH, -whole]]) b.parapet(side * (half - PARAPET.thick / 2), from, side * (half - PARAPET.thick / 2), to);
@@ -531,6 +536,5 @@ export function buildSection({ seed, number, width, bridge, before, after }: Ord
     if (!other || other >= width) continue;
     for (const side of [-1, 1]) b.parapet(side * (other / 2), z, side * half, z, y);
   }
-  if (number === 0) b.wall(0, -0.6, true, width, 0, 9, 1.2, []);
   return { solids: b.solids, flames: b.flames, mason: b.mason, flowers: b.flowers, waters: b.waters, glass: b.glass, cloth: b.cloth, beside, climb, low, lookouts: b.lookouts, sights: b.sights, nooks: b.nooks, groups: b.groups };
 }
