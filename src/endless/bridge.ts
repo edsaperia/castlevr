@@ -15,14 +15,14 @@ import type { Loot, Piece } from '../vr/loot';
 import { camouflages } from '../mechs/models';
 import { factionsOf } from './factions';
 import { createFogBank } from './fogBank';
-import { createHouseSets, HOUSE_STONED } from './houseSets';
+import { createHouseSets, HOUSE_STONED, SETS } from './houseSets';
 import { landOf, skyOn } from './lands';
 import { SHEET } from './pictures';
 import { layerOf } from './layers';
 import { boundsOf, castlePart, numberAt, partOf, setWidth, START, startOf, stretchOf } from './layout';
 import type { Lot, Made, Spans } from './make';
 import type { Order } from './section';
-import { AHEAD, BEHIND, fitWidth } from './settings';
+import { AHEAD, BEHIND, fitWidth, SLACK } from './settings';
 import { createLooker, roomAt, type Sights } from './sights';
 import { createBridgeWorld, DEEP, widthOf } from './world';
 
@@ -33,8 +33,6 @@ const CLOUDS_AT = -62;
 const RISES = { from: -70, for: 5 };
 /** The most that goes to the graphics chip for one picture, in bytes. */
 const SLICE = 220_000;
-/** Sections are kept so much further than they are built. */
-const SLACK = 60;
 /** Small carving is left out beyond this, in metres. */
 const FINE_WITHIN = 48;
 /** And what stands in rooms with a roof beyond this. */
@@ -100,7 +98,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   speck.setAttribute('shade', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
   const warmth = new THREE.Group();
   for (const name of [...NAMES, 'Dyed', 'Water', 'Flowers', 'Glass', 'Cloth'] as const) {
-    for (const set of isStoned(name) ? [0, 1] : [0]) {
+    for (const set of isStoned(name) ? Array.from({ length: SETS }, (_, k) => k) : [0]) {
       const mesh = new THREE.Mesh(speck, materialOf(name, set));
       mesh.receiveShadow = name !== 'Water' && name !== 'Glass';
       mesh.frustumCulled = false;
@@ -111,7 +109,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   const bridge = createBridgeWorld(1, () => uniforms.light.value < NIGHT);
   const houseOf = (stretch: number) => landOf(seed, stretch).house;
   /** Whether a land's stone is ready to be shown. */
-  const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(seed, number) !== stretch && stretchOf(seed, number) % 2 === stretch % 2));
+  const isDressed = (stretch: number) => houses.dress(stretch, houseOf(stretch), [...shown.keys()].some((number) => stretchOf(seed, number) !== stretch && stretchOf(seed, number) % SETS === stretch % SETS));
   const shown = new Map<number, Shown>();
   let worker: Worker | undefined;
   /** Tells what was asked for before everything was built anew from what is wanted now. */
@@ -335,8 +333,8 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
         if (ahead > thoughtOut) worker.postMessage({ ahead: { seed, stretch: thoughtOut = ahead, width } });
       }
       houses.pass();
-      // The stone of the land that the player is in, and then of the next.
-      if (isDressed(stretchOf(seed, here))) isDressed(stretchOf(seed, here) + 1);
+      // The stone of the land that the player is in, and then of the next two.
+      for (const more of [0, 1, 2]) if (!isDressed(stretchOf(seed, here) + more)) break;
       if (ready.length && isDressed(stretchOf(seed, ready[0].number))) {
         const made = ready.shift()!;
         if (!shown.has(made.number)) show(made);

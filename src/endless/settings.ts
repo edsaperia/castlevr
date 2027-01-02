@@ -17,6 +17,8 @@ export const GAPS = { least: 30, most: 300, first: 144, short: 0.28, apart: 126 
 /** How far before the player and behind them there are sections. */
 export const AHEAD = 220;
 export const BEHIND = 100;
+/** Sections are kept so much further than they are built. */
+export const SLACK = 60;
 
 /** A width that can be built: whole steps of 12, as its castles are made of whole cells on both sides of its middle. */
 export const fitWidth = (width: number) => Math.round(Math.min(WIDTH.most, Math.max(WIDTH.least, Number.isFinite(width) ? width : WIDTH.usual)) / 12) * 12;
