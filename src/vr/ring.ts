@@ -10,18 +10,25 @@ import { noStrokes, SIGNS, spell, write } from './signs';
 import type { Sounds } from './sounds';
 
 const STEP = (2 * Math.PI) / COLS;
-/** In a headset it is round what one looks at; on a screen it has to fit into the picture. */
-const TUBES = { headset: { radius: 0.72, ahead: 0.82, cell: 0.72 * STEP, reach: 0.37 }, screen: { radius: 0.72, ahead: 1.28, cell: 0.72 * STEP, reach: 0.4 } } satisfies Record<string, Tube>;
+/**
+ * In a headset one stands in it, as in a hoop at the height of the navel: its bottom is before one and its top behind, and its rows go up. On a screen,
+ * where nobody can look down at themselves, one looks through it. `lean` is how far it is tipped up from that, in radians, and `low` how far its middle
+ * is under the eyes.
+ */
+const TUBES = {
+  headset: { radius: 0.52, ahead: 0.06, cell: 0.52 * STEP, reach: 0.15, lean: 1.2, low: 0.6 },
+  screen: { radius: 0.72, ahead: 1.28, cell: 0.72 * STEP, reach: 0.4, lean: 0, low: 0 },
+} satisfies Record<string, Tube & { lean: number; low: number }>;
 /** How large a sign is, how far off the wall it stands, and how large the letters of a name are and how far along they stand, in cells. */
 const [SIGN, LIFT, LETTER, MOUTH] = [0.72, 0.13, 0.36, -0.3];
 /** The upright strokes: how long they are and how far off the wall. */
 const BAR = { long: 1.15, lift: 0.45 };
 /** How near a hand has to point to one to take hold of it, and for it to start to light up, in metres. */
-const [GRIPS, NEARS] = [0.085, 0.24];
+const [GRIPS, NEARS] = [0.11, 0.26];
 /** The most corners that any sign has. */
 const CORNERS = Math.max(...SIGNS.map((sign) => { const one = noStrokes(); write(one, 0, sign); return one.slot.length; }));
-/** How fast the ring turns after the head, and how much of the way that it looks up and down. */
-const FOLLOWS = { pace: 5, pitch: 0.5 };
+/** In a headset the ring turns after the head only once that looks so far aside, in radians, and then at this pace; until then it comes round slowly. */
+const FOLLOWS = { from: 0.7, pace: 5, slowly: 0.25 };
 /** From how near the player the signs of a scroll rise, and how far to a side it may be to dock, in metres and radians. */
 const RISES = { from: 6.5, for: 0.9, aside: (48 * Math.PI) / 180 };
 /** Seconds that a piece takes to dock, and that each of its gifts is told. */
@@ -42,7 +49,7 @@ export function createRing({ stand, glows, sounds, tell, buzz }: {
   tell(words: string, more: string): void;
   buzz(hand: number, strength: number, ms: number): void;
 }) {
-  const tube: Tube = { ...TUBES.headset };
+  const tube = { ...TUBES.headset };
   const object = new THREE.Group();
   object.name = 'ring';
   stand.add(object);
@@ -90,7 +97,7 @@ export function createRing({ stand, glows, sounds, tell, buzz }: {
   const [colour, white, at, way, eye, flat] = [new THREE.Color(), new THREE.Color(1, 0.95, 0.85), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const [yaw, looks] = [new THREE.Quaternion(), new THREE.Quaternion()];
   const [UP, ASIDE] = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)];
-  const facing = { yaw: 0, pitch: 0 };
+  const facing = { yaw: 0 };
   const inverse = new THREE.Matrix4();
 
   const signsOf = (sheet: typeof written, signs: readonly number[]) => {
@@ -259,15 +266,17 @@ export function createRing({ stand, glows, sounds, tell, buzz }: {
       const rise = offered.rise ** 2 * (3 - 2 * offered.rise);
       const long = Math.hypot(foot.x - head.x, foot.z - head.z);
       // Where the eyes would be for it to lie at the far end of their ring.
-      const before = tube.ahead + (ROWS + deep / 2) * tube.reach;
+      const off = tube.ahead + (ROWS + deep / 2) * tube.reach;
+      const before = tube.radius * Math.sin(tube.lean) + off * Math.cos(tube.lean);
+      const under = tube.radius * Math.cos(tube.lean) - off * Math.sin(tube.lean);
       const [dx, dz] = long > 0.05 ? [(foot.x - head.x) / long, (foot.z - head.z) / long] : [0, -1];
-      const low = foot.y + tube.radius + 0.1;
+      const [low, high] = [foot.y + under + 0.1, head.y - tube.low];
       lying.group.visible = true;
-      lying.group.position.set(metres(foot.x - dx * before), metres(low + (head.y - low) * rise), metres(foot.z - dz * before));
-      lying.group.quaternion.setFromAxisAngle(UP, Math.atan2(-dx, -dz));
+      lying.group.position.set(metres(foot.x - dx * before), metres(low + (high - low) * rise), metres(foot.z - dz * before));
+      lying.group.quaternion.setFromAxisAngle(UP, Math.atan2(-dx, -dz)).multiply(looks.setFromAxisAngle(ASIDE, tube.lean));
       heatTo(colour, COOL * rise);
       cells.forEach(([a, b], k) => ink(lying.sheet.mesh.material, k, COLS / 2 - Math.floor(broad / 2) + a, ROWS + b + 0.5, LIFT + 0.05 * Math.sin(inkTime.value * 1.1 + k), colour, rise));
-      glows.add(at.set(foot.x, foot.y + 0.1 + (head.y - tube.radius - foot.y) * rise, foot.z).multiplyScalar(metres(1)), metres(0.9), colour, 0.16 * rise);
+      glows.add(at.set(foot.x, foot.y + 0.1 + (high - under - foot.y) * rise, foot.z).multiplyScalar(metres(1)), metres(0.9), colour, 0.16 * rise);
       if (docking || !isWanted || offered.rise < 1 || long > before + 0.12) return false;
       way.set(0, 0, -1).applyAxisAngle(UP, facing.yaw).transformDirection(stand.matrixWorld);
       if (long > 0.4 && Math.acos(Math.max(-1, Math.min(1, (way.x * dx + way.z * dz) / Math.hypot(way.x, way.z)))) > RISES.aside) return false;
@@ -279,17 +288,15 @@ export function createRing({ stand, glows, sounds, tell, buzz }: {
       isShown = isOn;
       fade = Math.max(0, Math.min(1, fade + (isOn ? seconds : -seconds) / 0.5));
       Object.assign(tube, isInHeadset ? TUBES.headset : TUBES.screen);
-      // Where they look, and gently, so that they can also look at it.
+      // Where they look. In a headset it stays as it is while they look about in it.
       way.set(0, 0, -1).applyQuaternion(head.way);
       const isLevel = Math.hypot(way.x, way.z) > 0.15;
-      const wanted = { yaw: isLevel ? Math.atan2(-way.x, -way.z) : facing.yaw, pitch: isInHeadset ? Math.asin(Math.max(-1, Math.min(1, way.y))) * FOLLOWS.pitch : Math.asin(Math.max(-1, Math.min(1, way.y))) };
-      const ease = isInHeadset ? 1 - Math.exp(-seconds * FOLLOWS.pace) : 1;
-      if (!isHeld()) {
-        facing.yaw += short(wanted.yaw - facing.yaw) * ease;
-        facing.pitch += (wanted.pitch - facing.pitch) * ease;
-      }
-      object.position.copy(head.at);
-      object.quaternion.copy(yaw.setFromAxisAngle(UP, facing.yaw)).multiply(looks.setFromAxisAngle(ASIDE, facing.pitch));
+      const aside = isLevel ? short(Math.atan2(-way.x, -way.z) - facing.yaw) : 0;
+      if (!isInHeadset || !fade) facing.yaw += aside;
+      else if (!isHeld()) facing.yaw += Math.sign(aside) * Math.max(0, Math.abs(aside) - FOLLOWS.from) * (1 - Math.exp(-seconds * FOLLOWS.pace)) + aside * (1 - Math.exp(-seconds * FOLLOWS.slowly));
+      const pitch = isInHeadset ? tube.lean : Math.asin(Math.max(-1, Math.min(1, way.y)));
+      object.position.copy(head.at).y -= tube.low;
+      object.quaternion.copy(yaw.setFromAxisAngle(UP, facing.yaw)).multiply(looks.setFromAxisAngle(ASIDE, pitch));
       object.updateMatrixWorld(true);
 
       // The hands on the wheel.
