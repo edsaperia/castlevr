@@ -42,9 +42,11 @@ import { createLamps, type LampSite } from './lamps';
 import { createHoard, type Hoard } from './loot';
 import { COSTS } from './chamber';
 import { createDesk } from './desk';
+import { fallFrom, glide, push, recoilOf, upAndAhead, type Flight } from './flight';
+import { LEAP_COSTS } from './leap';
 import { createMenu, wantsPause } from './menu';
 import { createSounds } from './sounds';
-import { hourAfter, stepOf, turnOf } from './steps';
+import { hourAfter, PACE, stepOf, turnOf } from './steps';
 import { createSentriesShown, type SentriesShown } from './sentriesShown';
 import { createStorm, type Storm } from './storm';
 
@@ -93,8 +95,6 @@ const SHADOWS_AWAY = 1.2;
 /** A picture that takes so many times as long as the others is felt as a jerk. */
 const JERK = 2.5;
 const BY_CHURCH = 12;
-/** What pulls down whoever steps off the bridge, in metres and seconds: less than in life, so that it is gentle. */
-const FALL = { pull: 6, most: 12 };
 /** Seconds that everything takes to fade to the colour of the sky, and back, as the player is taken elsewhere. */
 const VEIL = { out: 0.45, in: 0.8 };
 /** Seconds that one weather or season takes to turn into the next. */
@@ -222,7 +222,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     placeNeeded: (here, others) => (world.isUnderSky(head) ? haunts.placeNeeded(head, here, others, (from, to) => world.canSee(from, to)) : undefined),
     isClear: (at) => haunts.isClear(at), taken: (at) => haunts.take(at), isLost: (cloud) => haunts.isLost(cloud, head),
     canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
-    sentries, head: camera, tooFew: () => hoard.tell(`A sentry takes ${COSTS} bolts`, 'Draw more out of the clouds'),
+    sentries, head: camera, tooFew: (wanted) => hoard.tell(wanted === 'sentry' ? `A sentry takes ${COSTS} bolts` : `A thunder jump takes ${LEAP_COSTS} bolts`, 'Draw more out of the clouds'),
+    // In the labyrinth there is a wall round everything, and nothing is made to be seen from above.
+    mayLeap: () => isOnBridge && !trip && isPlaying(),
+    leapt(ways, strength, by) {
+      camera.getWorldDirection(ahead);
+      // One hand alone has half the push.
+      leap(by === 'key' ? upAndAhead(ahead) : recoilOf(...ways), by === 'one' ? strength / 2 : strength);
+    },
   });
 
   // The church's own lamps give way to the few that go about.
@@ -260,36 +267,41 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   veil.frustumCulled = false;
   camera.add(veil);
 
-  /** How fast they fall, and where from, once they have stepped off the bridge. */
-  let fall: { pace: number; from: Place } | undefined;
-  function sink(step: { x: number; z: number }, seconds: number) {
-    if (!fall) return;
-    fall.pace = Math.min(FALL.most, fall.pace + FALL.pull * seconds);
-    const ground = bridge.lands(place);
-    const low = place.y - fall.pace * seconds;
-    if (ground !== undefined && low <= ground) {
-      place.y = ground;
-      if (fall.pace > 2) sounds.play('tread', 0.5, 1);
-      fall = undefined;
-    } else {
-      place.y = low;
-      // They go on a little the way that they went, unless something is there.
-      const next = { x: place.x + step.x * 0.4, z: place.z + step.z * 0.4 };
-      if (!world.isSolid(next.x, place.y + 0.9, next.z, 0.4)) {
-        rig.position.x += metres(next.x - place.x);
-        rig.position.z += metres(next.z - place.z);
-        Object.assign(place, next);
-      }
-      if (fall.from.y - low > bridge.deep && !trip) {
-        const { from } = fall;
-        travel(() => {}, () => true, () => {
-          fall = undefined;
-          goTo(bridge.safeBy(from) ?? bridge.entryOf(bridge.numberAt(from)));
-          hoard.tell('You fell off the bridge', 'The clouds have put you back');
-        });
-      }
-    }
+  /** Their way through the air, once they have jumped, or stepped off something. */
+  let flight: Flight | undefined;
+  /** What they have flown into this time: nothing is struck twice. */
+  let trampled = new Set<object | string>();
+  function land() {
+    if (!flight) return;
+    const { pace: { y }, isThrown } = flight;
+    flight = undefined;
+    if (y < -2) sounds.play('tread', Math.min(0.8, 0.25 - y * 0.04), 0.9);
+    // Whoever is right under them has had it.
+    if (isThrown && y < -5) hunt.ring(place, 1.4, 1, trampled);
+  }
+  function soar(stick: { x: number; z: number }, seconds: number) {
+    if (!flight || !seconds) return;
+    const went = glide(flight, place, stick, seconds, bridge, bridge.edge() + 1);
+    rig.position.x += metres(went.place.x - place.x);
+    rig.position.z += metres(went.place.z - place.z);
+    Object.assign(place, went.place);
     rig.position.y = metres(place.y);
+    if (flight.isThrown && Math.hypot(flight.pace.x, flight.pace.y, flight.pace.z) > 6) hunt.ring(place, 0.5, 1, trampled);
+    if (went.landed) land();
+    else if (bridge.isLost(place) && !trip) {
+      const { from } = flight;
+      travel(() => {}, () => true, () => {
+        flight = undefined;
+        goTo(bridge.safeBy(from) ?? bridge.entryOf(bridge.numberAt(from)));
+        hoard.tell('You fell off the bridge', 'The clouds have put you back');
+      });
+    }
+  }
+  /** A thunder jump throws them. */
+  function leap(way: Place, strength: number) {
+    if (!flight) trampled = new Set();
+    flight ??= fallFrom(place);
+    push(flight, way, strength);
   }
   /** Walks the player on the way they look, over floors, stairs and bridges. */
   function walk(stick: { x: number; y: number }, seconds: number) {
@@ -297,8 +309,13 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const step = stepOf(stick, Math.atan2(-ahead.x, -ahead.z), seconds);
     camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
     // They may have walked about their own room too, and their feet go after their head as far as there is room to stand.
-    if (fall) return sink(step, seconds);
-    const here = world.walkBy({ ...place }, { x: eye.x - place.x, z: eye.z - place.z });
+    if (flight) {
+      // As far as they push the stick, and not as far as they would walk.
+      const { x, z } = stepOf(stick, Math.atan2(-ahead.x, -ahead.z), 1 / PACE);
+      return soar({ x, z }, seconds);
+    }
+    const feet = isOnBridge ? bridge : world;
+    const here = feet.walkBy({ ...place }, { x: eye.x - place.x, z: eye.z - place.z });
     const [aside, beyond] = [eye.x - here.x, eye.z - here.z];
     const leant = Math.hypot(aside, beyond);
     let next = here;
@@ -306,7 +323,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       if (isOnBridge) {
         const { place: gone, falling } = bridge.walkOff(here, step);
         next = gone;
-        if (falling) fall = { pace: 0, from: { ...here } };
+        if (falling) {
+          flight = fallFrom(here);
+          Object.assign(flight.pace, { x: step.x / seconds * 0.6, z: step.z / seconds * 0.6 });
+        }
       } else next = world.walkBy(here, step);
     }
     // A head goes through no wall, nor out over an edge: the whole place is held back with it.
@@ -376,7 +396,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   function settle(onBridge: boolean) {
     isOnBridge = onBridge;
     world = onBridge ? bridge.world : LABYRINTH;
-    fall = undefined;
+    flight = undefined;
     maze.object.visible = church.object.visible = !onBridge;
     bridge.object.visible = onBridge;
     if (onBridge) hideChurchLights();
@@ -504,7 +524,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     menu.arm(controller);
     rig.add(controller);
   }
-  const desk = createDesk(canvas, camera, [0, 1].map((k) => renderer.xr.getController(k)), (isPaused) => { if (isPaused !== menu.isOpen()) pause(isPaused); }, (kind) => { if (!trip) storm.make(kind); });
+  const desk = createDesk(canvas, camera, [0, 1].map((k) => renderer.xr.getController(k)), (isPaused) => { if (isPaused !== menu.isOpen()) pause(isPaused); }, (kind) => { if (!trip) storm.make(kind); }, storm.jump);
   const isPlaying = () => renderer.xr.isPresenting || desk.isOn();
   // A thumbstick is the third and fourth of the standard axes; the first two are a touchpad's.
   const stickOf = (hand: XRHandedness) => ({ x: sticks[hand]?.axes[2] ?? 0, y: sticks[hand]?.axes[3] ?? 0 });
@@ -642,6 +662,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   /** Seconds that have passed, but for those in a pause. */
   let seconds = 0;
   let skyShown = 0;
+  let knowsLeap = false;
   let wasBy = true;
   // All of it is sent to the graphics chip now, for it would halt the player when a room is first looked into.
   for (const part of scenery) part.frustumCulled = false;
@@ -670,7 +691,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     seconds += passed;
     const looked = desk.isOn() ? desk.look(isPaused, frame) : 0;
     if (isPlaying()) {
-      walk(isAway && !fall ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
+      walk(isAway && !flight ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
       const side = turnOf(stickOf('right').x, isAway ? 0 : frame) + (isAway ? 0 : looked);
       if (side) turn(side);
     }
@@ -693,7 +714,12 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
         sentries.forget();
         rain.forget();
       }
-      if (!fall && !wanted.from && bridge.farOf(place) > best) best = bridge.farOf(place);
+      if (!wanted.from && bridge.farOf(place) > best) best = bridge.farOf(place);
+      // Once there is enough for it, and nothing else to be told.
+      if (!knowsLeap && !trip && seconds > 20 && storm.power() >= 4) {
+        knowsLeap = true;
+        hoard.tell('Thunder jump', renderer.xr.isPresenting ? 'Point both wands down, hold both triggers, and let go' : 'Hold the space bar, or A, and let go');
+      }
       if (number > stoodOn && !trip) {
         stoodOn = number;
         try { localStorage.setItem(BEST, String(best)); } catch { /* Then it is forgotten. */ }

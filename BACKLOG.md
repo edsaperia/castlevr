@@ -10,8 +10,8 @@ castles all across it, and lands that change at them (season, weather, stone, an
 
 ## Thunder jump
 
-- Holding down both triggers charges it up. Letting go of both at once uses two bolts, and throws you the opposite way to the average of where your hands point: point both down, and you are thrown upwards. You can jump high this way.
-- It works in the air too, so you can "fly" until you run out of charge. It is hard to aim.
-- Flying into a mech, or landing on one, destroys it.
-- Done towards a mech, it is blown backwards and destroyed, and you are blown the other way.
-- To settle: how it goes together with a single trigger, which fires at once now; and how to keep it from making people sick (a narrower view while flying, perhaps).
+Clean jumps are done. To come:
+
+- **The mage** that the player is: squat, a big floppy hat, a coat with big sleeves, and gloves that hold the crystals. Hat and coat are of a ragged, chunky knit without any detail. The face is dark, with two sparks in it. Its cuffs and gloves are seen in first person too.
+- **Letting go of one trigger and not the other** is a misfire: a corkscrew, seen from behind in third person, with the view following smoothly and never turning by itself. Letting go of the other in time saves it, and can be learned for tricks. Too late, or into a wall, and the mage goes limp, and gets up where it comes to rest.
+- Later: names and rewards for tricks, once it is known what players find out.

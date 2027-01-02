@@ -19,7 +19,7 @@ const CATCHES = 3.4;
 /** Has as many as are needed of something that varies from section to section, the same each time. */
 export const widthOf = (seed: number, number: number, width: number) => fitWidth(width * (number < 1 || castlePart(seed, number) !== undefined || partOf(seed, number).side ? 1 : VARIES[Math.floor(hash01(seed % 65521, number + 7) * VARIES.length)]));
 
-interface Standing { made: Made; solids: Solid[]; cells: number[]; spots: number[]; treasures: Place[] }
+interface Standing { made: Made; solids: Solid[]; cells: number[]; slates: { solids: Set<Solid>; cells: number[] }; spots: number[]; treasures: Place[] }
 
 /** `seed` is the one that its sections are made from. */
 export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false) {
@@ -29,6 +29,17 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
   const none: Solid[] = [];
   const near = (x: number, z: number) => cells.get(keyOf(Math.floor(x / PART), Math.floor(z / PART))) ?? none;
   const walking = createWalking(near);
+  /** The same with the slates of the roofs, for the player: each part is put together as it is asked for. The flat slab under slates is lower than they are. */
+  const slateCells = new Map<number, Solid[]>();
+  const withSlates = new Map<number, Solid[]>();
+  const player = createWalking((x, z) => {
+    const key = keyOf(Math.floor(x / PART), Math.floor(z / PART));
+    const slates = slateCells.get(key);
+    if (!slates) return cells.get(key) ?? none;
+    let all = withSlates.get(key);
+    if (!all) withSlates.set(key, all = [...(cells.get(key) ?? none).map((one) => (one.isRoof && Math.abs(one.y1 - one.y0 - 1.1) < 0.01 ? { ...one, y1: one.y1 - 0.8 } : one)), ...slates]);
+    return all;
+  });
   const spots: Spot[] = [];
   /** Those numbers that may be given out again. */
   let free: number[] = [];
@@ -104,6 +115,12 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
       if (left.length) cells.set(key, left);
       else cells.delete(key);
     }
+    for (const key of old.slates.cells) {
+      const left = slateCells.get(key)!.filter((solid) => !old.slates.solids.has(solid));
+      if (left.length) slateCells.set(key, left);
+      else slateCells.delete(key);
+    }
+    withSlates.clear();
     const lost = new Set(old.spots);
     for (const k of old.spots) Object.assign(spots[k], { size: -2, next: [] });
     for (const beside of [number - 1, number + 1]) for (const k of standing.get(beside)?.spots ?? []) if (spots[k].next.some((n) => lost.has(n))) spots[k].next = spots[k].next.filter((n) => !lost.has(n));
@@ -127,6 +144,23 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
         }
       }
     }
+    const roofed = new Set<number>();
+    const slates = new Set<Solid>();
+    for (const slate of made.slates) {
+      const solid = { ...slate, y0: slate.y0 + made.base, y1: slate.y1 + made.base, z0: slate.z0 + from, z1: slate.z1 + from };
+      slates.add(solid);
+      for (let a = Math.floor((solid.x0 - MARGIN) / PART); a <= Math.floor((solid.x1 + MARGIN) / PART); a++) {
+        for (let b = Math.floor((solid.z0 - MARGIN) / PART); b <= Math.floor((solid.z1 + MARGIN) / PART); b++) {
+          const key = keyOf(a, b);
+          const cell = slateCells.get(key);
+          if (cell) cell.push(solid);
+          else slateCells.set(key, [solid]);
+          roofed.add(key);
+          if (++since % 400 === 0) yield;
+        }
+      }
+    }
+    withSlates.clear();
     const { at, starts, next } = made.packed ?? packSpots(made.spots);
     const many = starts.length - 1;
     const own = Array.from({ length: many }, () => free.pop() ?? spots.push({ x: 0, y: 0, z: 0, size: -2, next: [] }) - 1);
@@ -137,7 +171,7 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
       Object.assign(spots[own[k]], { x: at[4 * k], y: at[4 * k + 1] + made.base, z: at[4 * k + 2] + from, size: at[4 * k + 3], next: joined });
       if (k % 200 === 199) yield;
     }
-    standing.set(made.number, { made, solids, cells: [...used], spots: own, treasures: made.treasures.map(({ x, y, z }) => ({ x, y: y + made.base, z: z + from })) });
+    standing.set(made.number, { made, solids, cells: [...used], slates: { solids: slates, cells: [...roofed] }, spots: own, treasures: made.treasures.map(({ x, y, z }) => ({ x, y: y + made.base, z: z + from })) });
     yield;
     join(made.number);
     yield;
@@ -148,7 +182,10 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
     /** From now on it is made from another seed: nothing of the old one may stand. */
     use(next: number) { seed = next; },
     world,
-    walkOff: walking.walkOff,
+    /** As one walks who may be on a roof, or over an edge. */
+    walkBy: player.walkBy, walkOff: player.walkOff, fly: player.fly, standAt: player.standAt,
+    /** Whether somebody here has fallen so far that nothing is left to catch them. */
+    isLost: (at: Place) => at.y < baseAt(numberAt(seed, at.z)) + (standing.get(numberAt(seed, at.z))?.made.low ?? 0) - DEEP,
     /** How high the highest thing here goes, or far down if there is none. */
     topAt: (x: number, z: number) => Math.max(-1e3, ...walking.topsAt(x, z, true)),
     standing: standing as ReadonlyMap<number, Standing>,
@@ -159,7 +196,7 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
     remove,
     /** What stops somebody who falls from here, if anything does that they can walk on from. */
     lands(at: Place): number | undefined {
-      const y = walking.groundUnder(at);
+      const y = player.groundUnder(at);
       const here = standing.get(numberAt(seed, at.z))?.made;
       return y !== undefined && y > (here ? here.base + here.low : 0) - CATCHES ? y : undefined;
     },

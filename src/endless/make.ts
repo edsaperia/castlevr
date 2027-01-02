@@ -13,6 +13,7 @@ import { metres } from '../scale';
 import type { Flame } from './builder';
 import { buildSection, type Order } from './section';
 import { partOf, RISE, setWidth } from './layout';
+import { slatesOf } from './slates';
 import { WORKS } from './settings';
 
 /** The length that one repeat of each material covers, in grid units: all that a maker needs to know of them. */
@@ -28,6 +29,8 @@ export interface Made {
   base: number;
   low: number;
   solids: Solid[];
+  /** The roofs, for whoever comes down on them. */
+  slates: Solid[];
   flames: Flame[];
   lots: Lot[];
   /** Which rooms of a castle can be seen from where. */
@@ -205,6 +208,7 @@ export function makeSection(order: Order, spans: Spans): Made {
   const { long, castle, stretch, base } = partOf(order.seed, order.number);
   const { solids, flames, mason, flowers, waters, glass, cloth, beside, climb, low, lookouts, sights, nooks, groups } = buildSection(order, (name) => spans[name] ?? 1);
   const pieces = mason.shapes(LITTLE).map(([key, shape]): Piece => { const [strip, name, block] = key.split('|'); return { strip, name, shape, rooms: groups.get(block) }; });
+  const slates = slatesOf(pieces.filter(({ name }) => name === 'Roof slates').map(({ shape }) => shape));
   const lots = together(pieces).map(({ strip, name, shape, rooms }) => {
     if (strip === 'small') return { ...lotOf(name as MaterialName, shape), isSmall: true };
     // Walls and floors are seen through doors from afar, and carving is not.
@@ -287,5 +291,5 @@ export function makeSection(order: Order, spans: Spans): Made {
   const upstairs = castle === undefined ? [] : spots.flatMap(({ y, z, x, size, next }, k) => (size >= 0 && next.length > 4 && y > 5.5 && y < 13 && z < -8 && z > -long + 8 && Math.abs(x) < order.width / 2 - 2 ? [k] : []));
   const halls = castle === undefined ? [] : spots.flatMap(({ z, size, next }, k) => (size >= 2 && next.length === 8 && z < -14 && z > -long + 3 ? [k] : []));
   const inside = castle === undefined ? [] : spots.flatMap(({ y, z, size, next }, k) => (size >= 0 && next.length === 8 && z < -7 && z > -long + 7 && y > -6.1 && y < Math.max(0, climb) + 0.1 ? [k] : []));
-  return { sights, gates, posts, upstairs, inside, works, halls, long, number: order.number, width: order.width, base, low, solids, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
+  return { sights, gates, posts, upstairs, inside, works, halls, long, number: order.number, width: order.width, base, low, solids, slates, flames, lots, shadow: lotOf('Water', mason.shadows([])), spots, treasures };
 }

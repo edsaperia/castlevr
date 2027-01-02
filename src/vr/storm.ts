@@ -9,6 +9,7 @@ import { METRES_PER_UNIT, metres } from '../scale';
 import { createArcs } from './arcs';
 import { createClouds, sizeAt, type Cloud, type Gap, type Spot } from './clouds';
 import type { Glows } from './glows';
+import { createLeap, isDownwards, LEAP_COSTS, type Leapt } from './leap';
 import { createShard, TIP, type Shard } from './shards';
 import type { SentriesShown } from './sentriesShown';
 import type { Sounds } from './sounds';
@@ -22,6 +23,8 @@ export const MOST_BOLTS = 30;
 /** Seconds that a bolt let go is seen, and the least from one to the next: a light must never flash more than three times a second. */
 const SHOT = 0.35;
 const BETWEEN_SHOTS = 0.45;
+/** How far the lightning of a jump goes, in metres. */
+const LEAPS = 14;
 /** A sentry goes so many times as fast as the hands that throw it, and no faster than this, in metres a second; and with a key, so fast ahead and up. */
 const THROWS = { times: 1.8, most: 17, ahead: 9, up: 2.5 };
 /** Seconds over which the pace of the hands is taken. */
@@ -119,6 +122,8 @@ export interface Storm {
   power(): number;
   /** Makes a sentry without the hands' gesture, turns it into another, or takes it back. A trigger throws it. */
   make(kind: SentryKind): void;
+  /** The key for a thunder jump goes down, or up. */
+  jump(isDown: boolean): void;
   /** Gives back what a sentry cost. */
   refund(): void;
 }
@@ -145,11 +150,15 @@ export interface StormParts {
   isAimedAt(from: THREE.Vector3, way: THREE.Vector3): boolean;
   sentries: Pick<SentriesShown, 'hold' | 'throwOne'>;
   head: THREE.Object3D;
-  /** Hears that there are too few bolts for a sentry. */
-  tooFew(): void;
+  /** Hears that there are too few bolts for a sentry, or for a jump. */
+  tooFew(wanted: 'sentry' | 'jump'): void;
+  /** Whether a thunder jump can be made now. */
+  mayLeap(): boolean;
+  /** Hears of one, where the hands point that made it: none if it was a key. It is told as `isSecond` if the other hand had gone before. */
+  leapt(ways: readonly THREE.Vector3[], strength: number, by: 'both' | 'one' | 'key', isSecond: boolean): void;
 }
 
-export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew }: StormParts): Storm {
+export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, mayLeap, leapt }: StormParts): Storm {
   const object = new THREE.Group();
   const sky = createClouds(Math.random, placeOne, placeNeeded);
   const own = createRng(5);
@@ -181,14 +190,17 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   let pours: Pour[] = [];
   const powerNow = () => pours.reduce((sum, { cloud }) => sum + cloud.drained, bolts);
   let sinceThunder = Infinity;
-  let shot: { hand: Hand; at: THREE.Vector3; facing: THREE.Vector3; age: number; hasGhost: boolean } | undefined;
+  /** The bolts that are seen: one, or two at once of a jump, each with its own arcs. */
+  interface Shot { hand: Hand; at: THREE.Vector3; facing: THREE.Vector3; age: number; hasGhost: boolean; bright: number; lines: readonly [number, number]; struck: readonly [number, number] }
+  let shots: Shot[] = [];
+  let sinceShot = Infinity;
   let sinceBuzz = 0;
   /** The clouds that were pointed at in the last picture. */
   let teased = new Set<Cloud>();
   const [palm, from, pointing, end] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   /** Where each arc leaves from or goes to, beside its middle: new each time that it takes a new shape. */
   const wander = Array.from({ length: MOST_ARCS }, () => new THREE.Vector3().randomDirection());
-  const fizz = sounds.goingOn('fizz');
+  const [fizz, hum] = [sounds.goingOn('fizz'), sounds.goingOn('fizz')];
 
   /** The point of a hand's crystal, where all that it does starts and ends. */
   const tipOf = ({ pointer }: Hand, to: THREE.Vector3) => pointer.localToWorld(to.set(0, 0, -TIP));
@@ -216,12 +228,80 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     const came = chamber.press(hands.indexOf(hand), apartNow(), bolts);
     if (came === 'thrown' && kind) return letGo(kind, hand);
     if (came) return happens(came, hand);
+    // At a desk nobody can point both wands down: there a key does it.
+    if (!hand.pointer.userData.aim && mayLeap() && (aim(hand), isDownwards(pointing))) return leaps(leap.press(hands.indexOf(hand), bolts));
+    act(hand);
+  }
+  /** What a trigger does that is for nothing else. */
+  function act(hand: Hand) {
     const cloud = pointedAt(hand);
     if (!cloud) fire(hand);
     else {
       hand.isSweeping = true;
       absorb(hand, cloud);
     }
+  }
+  const leap = createLeap();
+  let endHum = () => {};
+  const giveBack = (many: number) => { bolts = Math.min(MOST_BOLTS, bolts + many); };
+  function dropLeap() {
+    if (leap.isBusy()) endHum();
+    if (leap.drop()) giveBack(LEAP_COSTS);
+  }
+  const below = new THREE.Vector3(0, -1, 0);
+  function leaps(came: Leapt | undefined) {
+    if (!came) return;
+    if (came.kind === 'shot') {
+      act(hands[came.hand]);
+      if (!came.isHeld) hands[came.hand].isSweeping = false;
+    } else if (came.kind === 'poor') {
+      for (const own of hands) buzz(own, 0.2, 40);
+      tooFew('jump');
+    } else if (came.kind === 'starts') {
+      bolts -= LEAP_COSTS;
+      endHum = sounds.play('charging', 0.7);
+    } else if (came.kind === 'full') for (const own of hands) buzz(own, 1, 90);
+    else if (came.kind === 'nothing') {
+      endHum();
+      giveBack(LEAP_COSTS);
+      sounds.play('pop', 0.3, 0.7);
+    } else {
+      endHum();
+      const by = came.kind === 'one' ? [hands[came.hand]] : hands;
+      const isByKey = came.kind === 'both' && came.byKey;
+      // A light soon after another is a dim one.
+      const bright = sinceShot < BETWEEN_SHOTS ? 0.35 : 1;
+      shots = by.map((hand, k) => {
+        aim(hand);
+        if (isByKey) pointing.copy(below).addScaledVector(from.clone().sub(head.getWorldPosition(end)).setY(0), 0.35).normalize();
+        return bolt(hand, LEAPS, bright, [ARCS.shot[0] + k, ARCS.shot[0] + k + 1], [ARCS.struck[0] + k * 3, ARCS.struck[0] + k * 3 + 3]);
+      });
+      sinceShot = 0;
+      const ways = isByKey ? [] : by.map((hand) => { aim(hand); return pointing.clone(); });
+      sounds.play('crack', 0.9, 0.75);
+      sounds.play('blast', 0.5 + 0.4 * came.strength, 1.25);
+      for (const hand of by) buzz(hand, 1, 250);
+      leapt(ways, came.strength, came.kind === 'one' ? 'one' : isByKey ? 'key' : 'both', came.kind === 'one' && came.isSecond);
+    }
+  }
+  /** Light that gathers at the points of the wands that hold a charge, and sparks that reach out of them. It gives how much there is. */
+  function drawCharge(): number {
+    const charge = leap.charge() ?? 0;
+    hum(charge === 1 ? 0.4 : 0, palm);
+    if (!charge) return 0;
+    for (const k of leap.held()) {
+      const hand = hands[k];
+      if (!hand) continue;
+      aim(hand);
+      tipOf(hand, palm);
+      each(k ? ARCS.right : ARCS.left, (a) => {
+        end.copy(palm).addScaledVector(leap.charge() && hand.pointer.userData.aim ? below : pointing, metres(0.1 + 0.5 * charge)).addScaledVector(wander[a], metres(0.05 + 0.22 * charge));
+        arcs.draw(a, palm, end, { stray: metres(0.05), bright: 0.35 + 0.5 * charge, start: 0.3, end: 0.05 });
+      });
+      glows.add(palm, metres(0.08 + 0.12 * charge), BLOOM, 0.3 + 0.6 * charge);
+    }
+    if (sinceBuzz === 0) for (const k of leap.held()) if (hands[k]) buzz(hands[k], 0.15 + 0.45 * charge, 110);
+    return charge;
   }
   const chamber = createChamber();
   const isThere = ({ gamepad, pointer }: Hand) => gamepad !== undefined && pointer.visible;
@@ -246,7 +326,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     const shaken = hand ? [hand] : hands;
     if (came === 'poor') {
       for (const own of hands) buzz(own, 0.2, 40);
-      tooFew();
+      tooFew('sentry');
     } else if (came === 'joined') for (const own of hands) buzz(own, 0.4, 60);
     else if (came === 'new') {
       bolts -= COSTS;
@@ -260,7 +340,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       sounds.play('pop', 0.4, 0.8);
     }
   }
-  const refund = () => { bolts = Math.min(MOST_BOLTS, bolts + COSTS); };
+  const refund = () => giveBack(COSTS);
   const dropIt = () => { if (chamber.drop()) refund(); };
   /** The sentry goes the way that the hands do, or ahead if it was made with a key. */
   function letGo(kind: SentryKind, by?: Hand) {
@@ -282,6 +362,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     const came = chamber.release(hands.indexOf(hand), apartNow());
     if (came === 'thrown' && kind) letGo(kind);
     else if (came) happens(came, hand);
+    leaps(leap.release(hands.indexOf(hand)));
   }
   /** The sentry between the hands, and a light at their points while they are together. It gives whether they are busy with that. */
   function passChamber(seconds: number): boolean {
@@ -315,23 +396,30 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     }
   }
   function fire(hand: Hand) {
-    if (shot && shot.age < BETWEEN_SHOTS) return;
+    if (sinceShot < BETWEEN_SHOTS) return;
     if (bolts < 1) {
       buzz(hand, 0.2, 40);
       return;
     }
     bolts--;
     aim(hand);
-    const hit = strikes(from.clone().multiplyScalar(METRES_PER_UNIT), pointing);
-    const struck = strike(from, pointing, metres(hit?.far ?? 230));
-    shot = {
-      hand, age: 0, hasGhost: false,
-      at: struck ?? from.clone().addScaledVector(pointing, metres(hit?.far ?? 90)),
-      facing: hit && !struck ? new THREE.Vector3(hit.facing.x, hit.facing.y, hit.facing.z) : pointing.clone().negate(),
-    };
+    shots = [bolt(hand, Infinity, 1, ARCS.shot, ARCS.struck)];
+    sinceShot = 0;
     sounds.play('crack', 1, 0.9 + Math.random() * 0.2);
     sounds.play('thunder', 0.8, 1.3 + Math.random() * 0.3);
     buzz(hand, 1, 200);
+  }
+
+  /** Lightning from a hand, the way that `aim` has found or that has been put in its place, and what it strikes within `most` metres. */
+  function bolt(hand: Hand, most: number, bright: number, lines: Shot['lines'], struckBy: Shot['struck']): Shot {
+    const found = strikes(from.clone().multiplyScalar(METRES_PER_UNIT), pointing);
+    const hit = found && found.far < most ? found : undefined;
+    const struck = strike(from, pointing, metres(Math.min(most, hit?.far ?? 230)));
+    return {
+      hand, age: 0, hasGhost: false, bright, lines, struck: struckBy,
+      at: struck ?? from.clone().addScaledVector(pointing, metres(hit?.far ?? Math.min(most, 90))),
+      facing: hit && !struck ? new THREE.Vector3(hit.facing.x, hit.facing.y, hit.facing.z) : pointing.clone().negate(),
+    };
   }
 
   const each = ([first, last]: readonly [number, number], act: (a: number, k: number) => void) => {
@@ -412,15 +500,15 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     arcs.draw(a, palm, end.copy(palm).addScaledVector(wander[a], metres(0.04 + 0.07 * share)), { stray: metres(0.015), bright: 0.7, start: 0.1, end: 0.05 });
     glows.add(palm, metres(0.07 + 0.06 * share), BLOOM, 0.5);
   }
-  function drawShot(fired: NonNullable<typeof shot>): number {
+  function drawShot(fired: Shot): number {
     const { hand, at, facing, age } = fired;
     const ghost = fired.hasGhost ? 0 : 1;
     fired.hasGhost = true;
-    const bright = Math.max(0, 1 - age / SHOT) ** 1.5;
+    const bright = fired.bright * Math.max(0, 1 - age / SHOT) ** 1.5;
     tipOf(hand, palm);
     const far = palm.distanceTo(at);
-    each(ARCS.shot, (a, k) => arcs.draw(a, palm, at, { stray: Math.min(metres(0.3), far * 0.03) * (1 + k), bright: bright * (k ? 0.5 : 1), start: 0.15, end: k ? 0.7 : 1.6 }, k ? 0 : ghost));
-    each(ARCS.struck, (a) => {
+    each(fired.lines, (a, k) => arcs.draw(a, palm, at, { stray: Math.min(metres(0.3), far * 0.03) * (1 + k), bright: bright * (k ? 0.5 : 1), start: 0.15, end: k ? 0.7 : 1.6 }, k ? 0 : ghost));
+    each(fired.struck, (a) => {
       // Along the wall or floor that it struck, and a little off it.
       end.copy(wander[a]).addScaledVector(facing, -wander[a].dot(facing) * 0.8).multiplyScalar(metres(0.7)).add(at).addScaledVector(facing, metres(0.08));
       arcs.draw(a, at, end, { stray: metres(0.1), bright, start: 0.9, end: 0.2 }, ghost * 0.6);
@@ -438,15 +526,22 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     clear() {
       sky.clear();
       dropIt();
+      dropLeap();
     },
     hold(still: boolean) {
       isStill = still;
-      if (still) dropIt();
+      if (!still) return;
+      dropIt();
+      dropLeap();
     },
     make(kind) {
       if (isStill || apartNow() === Infinity) return;
       const came = chamber.pick(kind, bolts);
       if (came) happens(came);
+    },
+    jump(isDown) {
+      if (isDown ? isStill || !mayLeap() || chamber.isGoing() || hands.length < 2 : false) return;
+      leaps(leap.key(isDown, bolts));
     },
     refund,
     shake() { for (const hand of hands) buzz(hand, 0.9, 250); },
@@ -488,7 +583,8 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
         farLamp.position.copy(meshes[sky.clouds.indexOf(pour.cloud)].position).y -= metres(pour.cloud.size);
       }
       pours = pours.filter(({ cloud }) => cloud.state === 'draining');
-      if (shot) {
+      sinceShot += seconds;
+      for (const shot of shots) {
         shot.age += seconds;
         if (shot.age < SHOT) {
           const bright = drawShot(shot);
@@ -501,12 +597,19 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
             far = 22 * bright;
             farLamp.position.copy(shot.at).addScaledVector(shot.facing, metres(1.2));
           }
-        } else shot = undefined;
+        }
+      }
+      shots = shots.filter(({ age }) => age < SHOT);
+      leaps(leap.pass(seconds));
+      const charge = drawCharge();
+      if (0.6 * charge > near) {
+        near = 0.6 * charge;
+        nearLamp.position.copy(palm);
       }
       nearLamp.intensity = near * unit ** FALLS;
       farLamp.intensity = far * unit ** FALLS;
 
-      const isBusy = !isStill && passChamber(seconds);
+      const isBusy = !isStill && (passChamber(seconds) || leap.isBusy());
       const hasBoth = hands.length > 1 && hands.every(isThere);
       if (hasBoth) drawBolts(hands[0], hands[1], seconds);
       const aimed = new Set<Cloud>();

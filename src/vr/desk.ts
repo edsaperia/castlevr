@@ -10,8 +10,8 @@ const HAND = { aside: 0.24, below: 0.2, ahead: 0.5, meet: 12 };
 const LOOKS = 0.0022;
 const STEEPEST = Math.PI / 2 - 0.05;
 const SIDES = ['left', 'right'] as const;
-/** The buttons of a game controller, as browsers number them: one trigger for each hand, what chooses on the board, and what pauses or goes on. */
-const PAD = { triggers: [6, 7], choose: 0, back: 1, pause: 9 };
+/** The buttons of a game controller, as browsers number them: one trigger for each hand, what chooses on the board, what pauses or goes on, and what jumps. */
+const PAD = { triggers: [6, 7], choose: 0, back: 1, pause: 9, jump: 0 };
 /** The keys that make a sentry, and the buttons: to the sides, down and up, much as the hands go apart in VR. */
 const MAKES: Readonly<Record<string, SentryKind>> = { Digit1: SENTRIES[0], Digit2: SENTRIES[1], Digit3: SENTRIES[2] };
 const PAD_MAKES: readonly (readonly [number, SentryKind])[] = [[14, 'gatling'], [15, 'gatling'], [13, 'sniper'], [12, 'mortar']];
@@ -26,8 +26,8 @@ export function stickOf(keys: ReadonlySet<string>): { x: number; y: number } {
   return { x: x / long, y: y / long };
 }
 
-/** `hands` are those of the headset, left and right, which are moved as if they were held. `pause` is asked for as the mouse is let go. */
-export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveCamera, hands: readonly THREE.Object3D[], pause: (isPaused: boolean) => void, make: (kind: SentryKind) => void) {
+/** `hands` are those of the headset, left and right, which are moved as if they were held. `pause` is asked for as the mouse is let go, and `jump` as the key for it goes down and up. */
+export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveCamera, hands: readonly THREE.Object3D[], pause: (isPaused: boolean) => void, make: (kind: SentryKind) => void, jump: (isDown: boolean) => void) {
   const gaze = new THREE.Object3D();
   camera.add(gaze);
   const keys = new Set<string>();
@@ -80,6 +80,8 @@ export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveC
     const isPausing = isNew(PAD.pause) || (isStill && isNew(PAD.back));
     const made = isStill ? undefined : PAD_MAKES.find(([k]) => isNew(k));
     if (made) make(made[1]);
+    if (!isStill && isNew(PAD.jump)) jump(true);
+    if (pressed.has(PAD.jump) && !now.has(PAD.jump)) jump(false);
     const hand = PAD.triggers.findIndex(isNew);
     const isChoosing = isStill && isNew(PAD.choose);
     PAD.triggers.forEach((k, n) => { if (pressed.has(k) && !now.has(k)) tell(hands[n], { type: 'selectend' }); });
@@ -130,12 +132,20 @@ export function createDesk(canvas: HTMLCanvasElement, camera: THREE.PerspectiveC
     if (isOn && hand) tell(hand, { type: 'selectend' });
   });
   canvas.addEventListener('contextmenu', (event) => { if (isOn) event.preventDefault(); });
-  window.addEventListener('keydown', ({ code, repeat }) => {
+  window.addEventListener('keydown', (event) => {
+    const { code, repeat } = event;
     if (!isHeld()) return;
     keys.add(code);
+    if (code === 'Space') {
+      event.preventDefault();
+      if (!repeat) jump(true);
+    }
     if (MAKES[code] && !repeat) make(MAKES[code]);
   });
-  window.addEventListener('keyup', ({ code }) => { keys.delete(code); });
+  window.addEventListener('keyup', ({ code }) => {
+    if (code === 'Space' && keys.has(code)) jump(false);
+    keys.delete(code);
+  });
 
   return {
     isOn: () => isOn,

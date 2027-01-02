@@ -5,7 +5,7 @@ const SUN_PACE = 24 / 360;
 export const hourAfter = (hour: number, seconds: number): number => (hour + seconds * SUN_PACE) % 24;
 
 /** Metres a second with the stick right over: a slow run, for it is a big church. */
-const PACE = 3.5;
+export const PACE = 3.5;
 /** A stick at rest is never quite at 0. */
 const AT_REST = 0.15;
 

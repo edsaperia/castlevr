@@ -10,12 +10,17 @@ An endless bridge with castle after castle on it, to explore with a VR headset, 
   where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the church and back.
 
+**Thunder jump**, on the endless bridge: point both wands down, pull both triggers together, hold them, and let go of both. You are thrown the other way from where the wands point
+as you let go. A second charges it fully: about twelve metres up. Sooner gives less, and hardly any time at all gives you the bolts back. One takes two bolts.
+You can do it again in the air, also to save yourself as you fall, and the left stick bends your way a little. You can come down on roofs, walls and towers. Whatever mech you hit with its
+lightning, fly into or land on is done for.
+
 **Sentries** fight for you. Put the points of your wands together, pull both triggers, and draw the points apart: to the sides for a gatling (three
 turning wands, rapid and inaccurate, 40 m), ahead and back for a sniper (one long wand, slow and sure, 200 m), up and down for a mortar (orbs over the walls, which burst into a
 ring, 15 to 120 m). Let a trigger go as you throw, and it floats at head height where it lands. Points together again takes it back. One costs five bolts. They stay until
 the bridge behind you goes, nothing destroys them, and they only aim at mechs, though a factory that they hit takes the damage.
 
-To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses; 1, 2 and 3 make a sentry, a click throws it, and the same key takes it back. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, its cross makes sentries (to the side, down and up), and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
+To try things without a headset, press Play here: W, A, S and D walk, the mouse looks, its left and right buttons are the two triggers, and Esc pauses; 1, 2 and 3 make a sentry, a click throws it, and the same key takes it back. Hold the space bar and let go for a thunder jump, which always goes up and a little forwards. A game controller works too, once you have pressed Play here: its sticks walk and look, its triggers are the two triggers, its cross makes sentries (to the side, down and up), A is for the thunder jump, and Start pauses; on the board a stick points, A chooses and B goes on. All else is the same.
 
 Clouds hang under the ceilings of rooms, and high in the sky in the open, and are larger the higher they are. They gather most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 Under the open sky there is always one to be seen ahead, or overhead where there are walls ahead.

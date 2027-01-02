@@ -134,6 +134,24 @@ export function fizz(seed = 9): Float32Array {
   return pressed(out, 0.05);
 }
 
+/** Seconds until a thunder jump is charged, and the sound of it: a hum that climbs, with more and more sparks in it, and a click as it is full. */
+export const CHARGES = 1;
+export function charging(seed = 11): Float32Array {
+  const out = blank(CHARGES + 0.3, CRACKLE_RATE);
+  const rng = createRng(seed);
+  for (const [from, each, size] of [[0, 25, 0.4], [0.3, 45, 0.5], [0.65, 80, 0.6]]) sparks(out, rng, from * CHARGES, CHARGES, each, size);
+  let [turn, over] = [0, 0];
+  for (let k = 0; k < CHARGES * CRACKLE_RATE; k++) {
+    const part = k / CRACKLE_RATE / CHARGES;
+    turn += (70 + 190 * part ** 1.6) / CRACKLE_RATE;
+    over += (141 + 384 * part ** 1.6) / CRACKLE_RATE;
+    out[k] += (0.1 + 0.5 * part) * (Math.tanh(2 * Math.sin(turn * 2 * Math.PI)) * 0.5 + 0.25 * Math.sin(over * 2 * Math.PI)) * Math.min(1, (CHARGES * CRACKLE_RATE - k) / 400);
+  }
+  ring(out, CRACKLE_RATE, CHARGES, [[1480, 22, 0.9], [2210, 30, 0.5]]);
+  burst(out, CRACKLE_RATE, rng, { at: CHARGES, size: 2, dies: 0.006, rises: 0.0003, filter: bandPass(CRACKLE_RATE, 2400, 2) });
+  return pressed(out, 0.1);
+}
+
 /** A piece of loot found: a few bells, one over the other. */
 export function found(): Float32Array {
   const out = blank(1.5, CRACKLE_RATE);

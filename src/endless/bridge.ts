@@ -248,13 +248,17 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   bridge.world.tallest = ({ z }) => 1.4 + (0.3 * Math.max(0, START - z)) / 144;
   bridge.world.isUpAt = ({ z }) => (shown.get(numberAt(seed, z))?.age ?? 0) >= RISES.for;
   bridge.world.isShut = isShut;
+  let reached = 0;
   let floorsFor = '';
   let floors: Place[] = [];
 
   return {
     object, casters, warmth, loot,
     world: bridge.world,
-    walkOff: bridge.walkOff,
+    walkBy: bridge.walkBy, walkOff: bridge.walkOff, fly: bridge.fly, standAt: bridge.standAt,
+    isLost: bridge.isLost,
+    /** How far ahead it stands by now, as a place along it: nobody flies on from there. */
+    edge: () => startOf(seed, reached),
     lands: bridge.lands,
     safeBy: bridge.safeBy,
     entryOf: bridge.entryOf,
@@ -356,6 +360,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
       // The first part ahead that is not there, or still on its way up.
       let next = Math.max(0, numberAt(seed, eye.z));
       while ((shown.get(next)?.age ?? 0) >= RISES.for) next++;
+      reached = next;
       fogBank.draw(passed, { z: startOf(seed, next), y: partOf(seed, next).base });
       // Not with its middle right under the eye: some graphics chips draw it over everything then, for whoever looks quite level.
       sea.position.x = metres(eye.x) + 1.7;

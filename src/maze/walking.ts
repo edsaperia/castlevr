@@ -16,6 +16,9 @@ const bottomOf = (solid: Solid, top: number) => (isStair(solid) && solid.thick ?
 
 /** The highest that a foot is lifted at once. */
 const STEP = 0.6;
+/** How far a body keeps from what is beside it, or less where it has come to be nearer, and the ways out from there. */
+const ROOMS = [0.35, 0.2, 0.05] as const;
+const EIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [0.7, -0.7], [-0.7, 0.7], [-0.7, -0.7]] as const;
 
 /** A step, and what is left of it along whatever may be in the way: a wall along x or z, or one that slants. */
 function waysOn(a: number, b: number): [number, number][] {
@@ -112,13 +115,15 @@ export function createWalking(near: Near) {
   /** As `walkBy`, but over an edge too, if nothing stands at it: then whoever walks there is `falling`. */
   function walkOff(from: Place, step: { x: number; z: number }): { place: Place; falling: boolean } {
     const pieces = Math.max(1, Math.ceil(Math.hypot(step.x, step.z) / 0.2));
+    // Whoever came down in a narrow place gets out of it as they are.
+    const room = ROOMS.find((one) => !isBlocked(from.x, from.z, from.y, one, 1.75)) ?? 0;
     let here = from;
     for (let k = 0; k < pieces; k++) {
       const [a, b] = [step.x / pieces, step.z / pieces];
       const next = waysOn(a, b).flatMap(([p, q]) => {
         const [x, z] = [here.x + p, here.z + q];
         const y = footing(x, z, here.y);
-        return (p || q) && !isBlocked(x, z, y ?? here.y, 0.35, 1.75) ? [{ x, y: y ?? here.y, z }] : [];
+        return (p || q) && !isBlocked(x, z, y ?? here.y, room, 1.75) ? [{ x, y: y ?? here.y, z }] : [];
       })[0];
       if (!next) break;
       here = next;
@@ -136,6 +141,45 @@ export function createWalking(near: Near) {
     }
     return best;
   }
+  /** Whether a body in the air would be in something: its feet at `y`, and nothing that it can step up on counts. */
+  const isInside = (x: number, z: number, y: number, room: number, tall: number, lift = 0) => near(x, z, room).some((solid) => {
+    if (!covers(solid, x, z, room - 1e-9)) return false;
+    const top = topOf(solid, x, z);
+    return top > y + lift + 0.02 && bottomOf(solid, top) < y + tall;
+  });
+  /**
+   * Takes a body through the air, as far as there is room for it, sliding along what is in its way and up on what is no higher than a step.
+   * It says what stopped it: something beside it, over it, or the ground, on which it then stands.
+   */
+  function fly(from: Place, step: Place, tall = 1.75, over = 0.35): { place: Place; struck: boolean; bumped: boolean; landed: boolean } {
+    const pieces = Math.max(1, Math.ceil(Math.hypot(step.x, step.y, step.z) / 0.2));
+    const [a, up, b] = [step.x / pieces, step.y / pieces, step.z / pieces];
+    let [{ x, y, z }, struck, bumped] = [from, false, false];
+    for (let k = 0; k < pieces; k++) {
+      // One that is half over an edge as it sinks past it is pushed off it.
+      const room = ROOMS.find((one) => !isInside(x, z, y, one, tall, STEP)) ?? 0;
+      if (room < ROOMS[0]) {
+        const way = EIGHT.find(([p, q]) => !isInside(x + p * 0.06, z + q * 0.06, y, Math.min(ROOMS[0], room + 0.05), tall, STEP));
+        if (way) [x, z] = [x + way[0] * 0.06, z + way[1] * 0.06];
+      }
+      if (a || b) {
+        const way = waysOn(a, b).find(([p, q]) => (p || q) && !isInside(x + p, z + q, y, room, tall, STEP));
+        if (way?.[0] !== a || way[1] !== b) struck = true;
+        if (way) [x, z] = [x + way[0], z + way[1]];
+      }
+      if (up > 0 && near(x, z, 0.2).some((solid) => {
+        if (!covers(solid, x, z, 0.2)) return false;
+        const under = bottomOf(solid, topOf(solid, x, z));
+        return under > y + tall - 0.3 && under < y + up + tall + over;
+      })) bumped = true;
+      else y += up;
+      const ground = groundUnder({ x, y: Math.max(y, y - up) + STEP, z });
+      // On the way up nothing but what one is pushed against is stepped on.
+      if (ground !== undefined && ground >= y && (up <= 0 || ground > y + 0.05)) return { place: { x, y: ground, z }, struck, bumped, landed: true };
+      if (bumped) break;
+    }
+    return { place: { x, y, z }, struck, bumped, landed: false };
+  }
   /** Whether something hangs over this place. */
   const isCovered = ({ x, y, z }: Place) => near(x, z, 0).some((solid) => covers(solid, x, z) && bottomOf(solid, topOf(solid, x, z)) > y);
   /** The heights that something ends at here. */
@@ -144,7 +188,7 @@ export function createWalking(near: Near) {
   /** Whether there is footing half way between two places next to each other. */
   const canPass = (a: Place, b: Place) => standAt((a.x + b.x) / 2, (a.z + b.z) / 2, (a.y + b.y) / 2, 0.3) !== undefined;
 
-  return { standAt, canPass, walkBy, walkOff, groundUnder, isCovered, isSolid, canSee, strikes, topsAt };
+  return { standAt, canPass, walkBy, walkOff, fly, groundUnder, isCovered, isSolid, canSee, strikes, topsAt };
 }
 export type Walking = ReturnType<typeof createWalking>;
 
