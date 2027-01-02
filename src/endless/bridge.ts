@@ -255,7 +255,7 @@ export function createBridge(library: MaterialLibrary, kinds: number, send: (tex
   return {
     object, casters, warmth, loot,
     world: bridge.world,
-    walkBy: bridge.walkBy, walkOff: bridge.walkOff, fly: bridge.fly, standAt: bridge.standAt,
+    walkBy: bridge.walkBy, walkOff: bridge.walkOff, fly: bridge.fly, standAt: bridge.standAt, isSolid: bridge.isSolid, canSee: bridge.canSee,
     isLost: bridge.isLost,
     /** How far ahead it stands by now, as a place along it: nobody flies on from there. */
     edge: () => startOf(seed, reached),

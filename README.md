@@ -15,6 +15,8 @@ as you let go. A second charges it fully: about twelve metres up. Sooner gives l
 You can do it again in the air, also to save yourself as you fall, and the left stick bends your way a little. You can come down on roofs, walls and towers. Whatever mech you hit with its
 lightning, fly into or land on is done for.
 
+Let go of one trigger and not the other, and you are thrown **lopsided**: you spin, and see yourself from behind, a squat mage in a big knitted hat and coat. The view comes after you smoothly and never turns by itself. Let go of the other trigger before you land and it throws you once more and saves you; after a whole turn, or back the way you came, that is a trick, and gives a bolt back. Too late, or into a wall, and the mage goes limp, and gets up where they come to rest.
+
 **Sentries** fight for you. Put the points of your wands together, pull both triggers, and draw the points apart: to the sides for a gatling (three
 turning wands, rapid and inaccurate, 40 m), ahead and back for a sniper (one long wand, slow and sure, 200 m), up and down for a mortar (orbs over the walls, which burst into a
 ring, 15 to 120 m). Let a trigger go as you throw, and it floats at head height where it lands. Points together again takes it back. One costs five bolts. They stay until

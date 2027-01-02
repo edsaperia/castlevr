@@ -44,10 +44,12 @@ import { COSTS } from './chamber';
 import { createDesk } from './desk';
 import { fallFrom, glide, push, recoilOf, upAndAhead, type Flight } from './flight';
 import { LEAP_COSTS } from './leap';
+import { createMage, EYES } from './mage';
 import { createMenu, wantsPause } from './menu';
 import { createSounds } from './sounds';
 import { hourAfter, PACE, stepOf, turnOf } from './steps';
 import { createSentriesShown, type SentriesShown } from './sentriesShown';
+import { createStunt, trickOf } from './stunt';
 import { createStorm, type Storm } from './storm';
 
 export interface VrChurch {
@@ -97,6 +99,10 @@ const JERK = 2.5;
 const BY_CHURCH = 12;
 /** Seconds that everything takes to fade to the colour of the sky, and back, as the player is taken elsewhere. */
 const VEIL = { out: 0.45, in: 0.8 };
+/** In a stunt the mage comes to be seen whole from this far, in metres, and stays so until this near; nearer there are only their sleeves. */
+const NEAREST = { comes: 1.7, stays: 0.95 };
+/** And as the view goes from one place to another near by. */
+const BLINK = { out: 0.13, in: 0.3 };
 /** Seconds that one weather or season takes to turn into the next. */
 const TURNS_IN = 14;
 /** How much falls out of the sky, by the weather. */
@@ -182,6 +188,13 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   };
   const place = { x: 0, y: 0, z: -9 };
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
+  const rig = new THREE.Group();
+  /** What the camera stands on: where the player is, but for when they see themselves from behind. */
+  const stand = new THREE.Group();
+  rig.add(stand);
+  stand.add(camera);
+  /** Where the player's head is, in the world, wherever they see it from. In VR the camera's own place is written only as it draws, so it is worked out here. */
+  const headTo = (to: THREE.Vector3) => rig.localToWorld(to.copy(camera.position));
   const glows = createGlows(900);
   const sounds = createSounds();
   let world = LABYRINTH;
@@ -217,6 +230,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     storm.refund();
     hoard.tell('Your sentry is lost in the clouds', 'They have given you its bolts back');
   });
+  const mage = createMage(glows);
   const storm: Storm = createStorm({
     placeOne: (others) => haunts.placeOne(head, others),
     placeNeeded: (here, others) => (world.isUnderSky(head) ? haunts.placeNeeded(head, here, others, (from, to) => world.canSee(from, to)) : undefined),
@@ -225,10 +239,26 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     sentries, head: camera, tooFew: (wanted) => hoard.tell(wanted === 'sentry' ? `A sentry takes ${COSTS} bolts` : `A thunder jump takes ${LEAP_COSTS} bolts`, 'Draw more out of the clouds'),
     // In the labyrinth there is a wall round everything, and nothing is made to be seen from above.
     mayLeap: () => isOnBridge && !trip && isPlaying(),
-    leapt(ways, strength, by) {
+    leapt(ways, strength, by, isSecond, hand) {
       camera.getWorldDirection(ahead);
-      // One hand alone has half the push.
-      leap(by === 'key' ? upAndAhead(ahead) : recoilOf(...ways), by === 'one' ? strength / 2 : strength);
+      const way = by === 'key' ? upAndAhead(ahead) : recoilOf(...ways);
+      if (by !== 'one') return leap(way, strength);
+      if (isSecond && stunt.mode() === 'spins' && flight) {
+        const { x, z } = flight.pace;
+        const isBack = x * way.x + z * way.z < -0.35 * Math.hypot(x, z) * Math.hypot(way.x, way.z) && Math.hypot(x, z) > 2 && Math.hypot(way.x, way.z) > 0.3;
+        const trick = trickOf(stunt.turns(), isBack);
+        stunt.save();
+        leap(way, strength * 0.6);
+        if (trick) storm.give(1);
+        hoard.tell(trick ?? 'Saved!', trick ? 'That gives you a bolt back' : 'Let it spin for longer');
+        return;
+      }
+      leap(way, strength * 0.6);
+      if (isSecond) return;
+      headed = Math.atan2(-ahead.x, -ahead.z) - rig.rotation.y;
+      if (stunt.mode() === 'off') stoodAt.copy(camera.position);
+      sounds.play('pouring', 0.25, 1.6);
+      stunt.start(hand ? 1 : -1, way, strength, headed + rig.rotation.y, headTo(new THREE.Vector3()).multiplyScalar(METRES_PER_UNIT));
     },
   });
 
@@ -247,19 +277,17 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     else sites.push({ at: at.clone().setY(at.y + metres(0.2)), strength: 0.9 + size * 4, reach: metres(17) });
   }
   const lamps = createLamps(sites, fires, glows);
-  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, sentries.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
+  scene.add(church.object, lights.object, ambient, sun, sun.target, caster, maze.object, dome.object, lamps.object, storm.object, mage.object, sentries.object, hunt.object, hoard.object, glows.mesh, bridge.object, bridge.casters, bridge.warmth, rain.object);
   // The scene stays where it is, and what is hidden does not matter.
   scene.matrixAutoUpdate = false;
   for (const one of [church.object, maze.object]) sleeps(one);
   const [heardRain, heardWind] = [sounds.goingOn('rain'), sounds.goingOn('wind')];
   const flicker = createFlicker(church.object);
 
-  const rig = new THREE.Group();
   rig.scale.setScalar(metres(1));
   rig.position.set(metres(place.x), 0, metres(place.z));
   rig.rotation.y = Math.PI;
   camera.position.y = 1.6;
-  rig.add(camera);
   scene.add(rig);
   // All that the player sees, as they are taken elsewhere.
   const veil = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false }));
@@ -279,19 +307,82 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     // Whoever is right under them has had it.
     if (isThrown && y < -5) hunt.ring(place, 1.4, 1, trampled);
   }
+  const stunt = createStunt(() => (isOnBridge ? bridge : world));
+  /** The way that they face in a stunt, against the rig's own, and where their head was in their room as it began. */
+  let headed = 0;
+  const stoodAt = new THREE.Vector3();
+  /** A short dark, and what happens in it. */
+  let blink: { then?: () => void } | undefined;
+  let dimmed = 0;
+  function passBlink(seconds: number) {
+    if (blink?.then) {
+      dimmed = Math.min(1, dimmed + seconds / BLINK.out);
+      if (dimmed < 1) return;
+      blink.then();
+      blink = {};
+    } else if (blink) {
+      dimmed = Math.max(0, dimmed - seconds / BLINK.in);
+      if (!dimmed) blink = undefined;
+    }
+  }
+  /** Back into the mage's own eyes. */
+  function endStunt() {
+    stunt.end();
+    storm.limp(false);
+    stand.position.set(0, 0, 0);
+    if (blink) blink = {};
+  }
+  function fallOver() {
+    stunt.drop();
+    storm.limp(true);
+    sounds.play(`${mood === 'friendly' ? 'aww' : 'oof'} ${Math.floor(Math.random() * 3)}` as 'oof 0', 0.7);
+    sounds.play('thump', 0.5, 1.4);
+  }
+  /** Moves the mage on as they spin, and the view after them. */
+  function passStunt(seconds: number) {
+    if (stunt.mode() === 'off' || !seconds) return;
+    const isDown = !flight;
+    const { isOver, isCut } = stunt.pass(place, flight?.pace, headed + rig.rotation.y, isDown || flight?.pace.y === 0, seconds);
+    if (isCut && !blink) blink = { then: () => stunt.cut() };
+    // On their feet again, one way or the other.
+    if ((isOver || (stunt.mode() === 'saved' && isDown)) && !blink) blink = { then: endStunt };
+    if (stunt.mode() === 'off') return;
+    rig.updateMatrixWorld(true);
+    stand.position.copy(rig.worldToLocal(eye.copy(stunt.view()).multiplyScalar(metres(1)))).sub(stoodAt);
+  }
   function soar(stick: { x: number; z: number }, seconds: number) {
     if (!flight || !seconds) return;
+    const isLimp = stunt.mode() === 'limp';
+    const fast = Math.hypot(flight.pace.x, flight.pace.z);
+    if (isLimp) stick = { x: 0, z: 0 };
     const went = glide(flight, place, stick, seconds, bridge, bridge.edge() + 1);
     rig.position.x += metres(went.place.x - place.x);
     rig.position.z += metres(went.place.z - place.z);
     Object.assign(place, went.place);
     rig.position.y = metres(place.y);
     if (flight.isThrown && Math.hypot(flight.pace.x, flight.pace.y, flight.pace.z) > 6) hunt.ring(place, 0.5, 1, trampled);
-    if (went.landed) land();
-    else if (bridge.isLost(place) && !trip) {
+    if (isLimp) {
+      if (went.struck && fast > 3) for (const k of ['x', 'z'] as const) flight.pace[k] *= 0.5;
+      if (went.landed && stunt.bounce(flight.pace)) sounds.play('tread', 0.35, 1.3);
+    } else if (stunt.mode() === 'spins' && (went.landed || (went.struck && fast > 4))) {
+      // Whoever comes down on their feet by luck has landed.
+      if (went.landed && stunt.uprightness() > 0.8) {
+        stunt.save();
+        storm.dropLeap();
+        land();
+        hoard.tell('On your feet!', 'Let go of the other trigger to save a spin');
+      } else {
+        fallOver();
+        if (went.struck) for (const k of ['x', 'z'] as const) flight.pace[k] *= -0.4;
+        if (went.landed) stunt.bounce(flight.pace);
+      }
+    } else if (stunt.mode() === 'rises' && went.landed) flight = undefined;
+    else if (went.landed) land();
+    if (flight && bridge.isLost(place) && !trip) {
       const { from } = flight;
       travel(() => {}, () => true, () => {
         flight = undefined;
+        endStunt();
         goTo(bridge.safeBy(from) ?? bridge.entryOf(bridge.numberAt(from)));
         hoard.tell('You fell off the bridge', 'The clouds have put you back');
       });
@@ -307,13 +398,14 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   function walk(stick: { x: number; y: number }, seconds: number) {
     camera.getWorldDirection(ahead);
     const step = stepOf(stick, Math.atan2(-ahead.x, -ahead.z), seconds);
-    camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
+    headTo(eye).multiplyScalar(METRES_PER_UNIT);
     // They may have walked about their own room too, and their feet go after their head as far as there is room to stand.
     if (flight) {
       // As far as they push the stick, and not as far as they would walk.
       const { x, z } = stepOf(stick, Math.atan2(-ahead.x, -ahead.z), 1 / PACE);
       return soar({ x, z }, seconds);
     }
+    if (stunt.mode() === 'limp' || stunt.mode() === 'rises') return;
     const feet = isOnBridge ? bridge : world;
     const here = feet.walkBy({ ...place }, { x: eye.x - place.x, z: eye.z - place.z });
     const [aside, beyond] = [eye.x - here.x, eye.z - here.z];
@@ -340,11 +432,10 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
   }
   /** Turns the player where they stand. */
   function turn(angle: number) {
-    const { x, z } = camera.getWorldPosition(eye);
+    const { x, z } = headTo(eye);
     rig.rotation.y += angle;
     rig.updateMatrixWorld(true);
-    // In VR the camera's own place is written only as it draws, so it is worked out here from where it is on the rig.
-    const now = rig.localToWorld(camera.position.clone());
+    const now = headTo(new THREE.Vector3());
     rig.position.x += x - now.x;
     rig.position.z += z - now.z;
   }
@@ -356,7 +447,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       camera.getWorldDirection(ahead);
       turn(-Math.atan2(-ahead.x, -ahead.z));
     }
-    camera.getWorldPosition(eye);
+    headTo(eye);
     rig.position.x += metres(to.x) - eye.x;
     rig.position.z += metres(to.z) - eye.z;
     rig.position.y = metres(to.y);
@@ -383,8 +474,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       shade = Math.max(0, shade - seconds / VEIL.in);
       if (!shade) trip = undefined;
     }
-    veil.visible = shade > 0;
-    veil.material.opacity = shade * shade * (3 - 2 * shade);
+    const dark = Math.max(shade, dimmed);
+    veil.visible = dark > 0;
+    veil.material.opacity = dark * dark * (3 - 2 * dark);
     veil.material.color.copy(horizon).multiplyScalar(0.25 + 0.6 * daylight);
   }
 
@@ -397,6 +489,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     isOnBridge = onBridge;
     world = onBridge ? bridge.world : LABYRINTH;
     flight = undefined;
+    endStunt();
     maze.object.visible = church.object.visible = !onBridge;
     bridge.object.visible = onBridge;
     if (onBridge) hideChurchLights();
@@ -474,6 +567,11 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       const where = isOnBridge ? `section ${bridge.numberAt(place)}, seed ${bridge.seed()}` : `${ROOM[roomAt(i, j)]?.name ?? 'somewhere'}, ${i} ${j}`;
       paused = `${isOnBridge ? `${bridge.farOf(place)} m, best ${best} m. ` : ''}${Math.round(rate)} frames a second${sharpness.scale() < 1 ? ` at ${Math.round(sharpness.scale() * 100)}% sharpness` : ''}, ${(worked.reduce((sum, one) => sum + one, 0) / Math.max(1, worked.length)).toFixed(1)} ms of processor (${where})`;
     }
+    // The hands point at the board from where the eyes are.
+    if (isPaused && stunt.mode() !== 'off') {
+      endStunt();
+      rig.updateMatrixWorld(true);
+    }
     if (isPaused) menu.open(camera);
     else {
       menu.close();
@@ -520,7 +618,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       sticks[hand] = data.gamepad;
     });
     controller.addEventListener('disconnected', () => { delete sticks[hand]; });
-    storm.arm(controller);
+    storm.arm(controller, mage.grips[k]);
     menu.arm(controller);
     rig.add(controller);
   }
@@ -658,6 +756,37 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     const scale = sharpness.pass(passed, 1 / (picture.session.frameRate || 72));
     for (const view of views) view.requestViewportScale(scale);
   }
+  const [facing, upright, over, middle] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3(0, 1, 0), new THREE.Vector3()];
+  const limbs = [0, 1].map(() => new THREE.Matrix4());
+  let faced: number | undefined;
+  let wasWhole = false;
+  let open = 1;
+  /** Puts the mage where the player is: all of them in a stunt, and else only the sleeves and gloves that they see of themselves. */
+  function dressUp(seconds: number) {
+    const isStunt = stunt.mode() !== 'off';
+    // Nobody sees the inside of their own coat.
+    const isWhole = isStunt && stunt.view().distanceTo(stunt.middle) > (wasWhole ? NEAREST.stays : NEAREST.comes);
+    wasWhole = isWhole;
+    const isLimp = stunt.mode() === 'limp';
+    headTo(middle).multiplyScalar(METRES_PER_UNIT).y -= EYES;
+    if (!isStunt) {
+      // The body turns after the head.
+      camera.getWorldDirection(facing);
+      const to = Math.atan2(-facing.x, -facing.z);
+      const off = Math.atan2(Math.sin(to - (faced ?? to)), Math.cos(to - (faced ?? to)));
+      faced = (faced ?? to) + off * Math.min(1, seconds * 6);
+      upright.setFromAxisAngle(over, faced);
+    } else faced = undefined;
+    open += ((world.isUnderSky(head) ? 1 : 0.15) - open) * Math.min(1, seconds * 3);
+    const [body, turned] = isStunt ? [stunt.middle, stunt.turned] : [middle, upright];
+    const hands = [0, 1].map((k) => {
+      const pointer = renderer.xr.getController(k);
+      if (!isPlaying() || !pointer.visible) return undefined;
+      return isLimp ? mage.limp(k, body, turned, seconds, limbs[k]) : limbs[k].copy(pointer.matrixWorld);
+    });
+    mage.pose({ middle: body, turned, hands, isWhole, sky: open }, seconds);
+    mage.object.updateMatrixWorld(true);
+  }
   let before = 0;
   /** Seconds that have passed, but for those in a pause. */
   let seconds = 0;
@@ -685,6 +814,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       wantedPause = isWanted;
     }
     const isPaused = menu.isOpen();
+    passBlink(frame);
     passTrip(frame);
     const isAway = isPaused || trip?.phase === 'away' || trip?.phase === 'out';
     const passed = isPaused ? 0 : frame;
@@ -694,6 +824,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
       walk(isAway && !flight ? { x: 0, y: 0 } : stickOf('left'), isPaused ? 0 : frame);
       const side = turnOf(stickOf('right').x, isAway ? 0 : frame) + (isAway ? 0 : looked);
       if (side) turn(side);
+      passStunt(isPaused ? 0 : frame);
     }
     hour = hourAfter(hour, passed);
     const isBy = !isOnBridge && Math.abs(place.x) < ARM + BY_CHURCH && place.z > NAVE - BY_CHURCH && place.z < CHANCEL + BY_CHURCH;
@@ -739,8 +870,9 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     // Where the eyes and the hands are. All the rest is asked for as it is drawn.
     rig.updateMatrixWorld();
     glows.begin();
+    dressUp(passed);
     sounds.listen(camera);
-    camera.getWorldPosition(eye).multiplyScalar(METRES_PER_UNIT);
+    headTo(eye).multiplyScalar(METRES_PER_UNIT);
     camera.getWorldDirection(ahead);
     Object.assign(head, { x: eye.x, y: eye.y, z: eye.z });
     // The mechs come only once the player is in here.
@@ -750,11 +882,12 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     passWeather(passed, unit);
     bearings.draw(passed, renderer.xr.isPresenting, isOnBridge && isPlaying(), isOnBridge && isPlaying() && mood !== 'off' ? factoriesHere() : []);
     hoard.draw(passed, isPlaying() ? { x: eye.x, y: place.y, z: eye.z } : undefined);
-    lamps.draw(passed, seconds, eye.multiplyScalar(metres(1)), unit);
+    lamps.draw(passed, seconds, camera.getWorldPosition(eye), unit);
+    eye.multiplyScalar(METRES_PER_UNIT);
     haunts.pass(passed);
     storm.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8, unit);
     sentries.draw(passed, world.isUnderSky(head) ? daylight : daylight * 0.8);
-    if (isOnBridge) bridge.draw(seconds, frame, { x: head.x, y: head.y, z: head.z }, { horizon, light: daylight, fog: fogged });
+    if (isOnBridge) bridge.draw(seconds, frame, { x: eye.x, y: eye.y, z: eye.z }, { horizon, light: daylight, fog: fogged });
     else maze.draw(seconds, { horizon, light: daylight });
     glows.end();
     menu.draw();

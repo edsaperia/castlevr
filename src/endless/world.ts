@@ -183,7 +183,7 @@ export function createBridgeWorld(seed = 1, isNight: () => boolean = () => false
     use(next: number) { seed = next; },
     world,
     /** As one walks who may be on a roof, or over an edge. */
-    walkBy: player.walkBy, walkOff: player.walkOff, fly: player.fly, standAt: player.standAt,
+    walkBy: player.walkBy, walkOff: player.walkOff, fly: player.fly, standAt: player.standAt, isSolid: player.isSolid, canSee: player.canSee,
     /** Whether somebody here has fallen so far that nothing is left to catch them. */
     isLost: (at: Place) => at.y < baseAt(numberAt(seed, at.z)) + (standing.get(numberAt(seed, at.z))?.made.low ?? 0) - DEEP,
     /** How high the highest thing here goes, or far down if there is none. */

@@ -96,6 +96,7 @@ const cloudMaterial = () => new THREE.ShaderMaterial({
 
 interface Hand {
   pointer: THREE.Object3D;
+  grip: THREE.Object3D;
   shard: Shard;
   side: XRHandedness;
   gamepad?: Gamepad;
@@ -105,8 +106,14 @@ interface Hand {
 
 export interface Storm {
   object: THREE.Object3D;
-  /** Puts a crystal in a hand, and lets its trigger work. */
-  arm(pointer: THREE.Object3D): void;
+  /** Puts a crystal in what is seen of a hand, its `grip`, and lets its trigger work. */
+  arm(pointer: THREE.Object3D, grip: THREE.Object3D): void;
+  /** As the player has gone limp, their hands do nothing. */
+  limp(isLimp: boolean): void;
+  /** Lets go of what is charged, and pays back what was not used. */
+  dropLeap(): void;
+  /** Gives them bolts. */
+  give(many: number): void;
   /** Moves everything on. `daylight` is how bright it is in here, from 0 to 1, and `unit` how long Three.js takes a grid unit to be. */
   draw(seconds: number, daylight: number, unit: number): void;
   clouds: readonly Cloud[];
@@ -155,7 +162,7 @@ export interface StormParts {
   /** Whether a thunder jump can be made now. */
   mayLeap(): boolean;
   /** Hears of one, where the hands point that made it: none if it was a key. It is told as `isSecond` if the other hand had gone before. */
-  leapt(ways: readonly THREE.Vector3[], strength: number, by: 'both' | 'one' | 'key', isSecond: boolean): void;
+  leapt(ways: readonly THREE.Vector3[], strength: number, by: 'both' | 'one' | 'key', isSecond: boolean, hand: number): void;
 }
 
 export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, mayLeap, leapt }: StormParts): Storm {
@@ -203,7 +210,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   const [fizz, hum] = [sounds.goingOn('fizz'), sounds.goingOn('fizz')];
 
   /** The point of a hand's crystal, where all that it does starts and ends. */
-  const tipOf = ({ pointer }: Hand, to: THREE.Vector3) => pointer.localToWorld(to.set(0, 0, -TIP));
+  const tipOf = ({ grip }: Hand, to: THREE.Vector3) => grip.localToWorld(to.set(0, 0, -TIP));
   const aim = ({ pointer }: Hand) => {
     aimOf(pointer).getWorldPosition(from);
     aimOf(pointer).getWorldDirection(pointing).negate();
@@ -221,9 +228,9 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     const motor = (gamepad as { hapticActuators?: { pulse?: (strength: number, ms: number) => Promise<unknown> }[] } | undefined)?.hapticActuators?.[0];
     motor?.pulse?.(strength, ms)?.catch(() => {});
   }
-  let isStill = false;
+  let [isStill, isLimp] = [false, false];
   function pull(hand: Hand) {
-    if (isStill) return;
+    if (isStill || isLimp) return;
     const kind = chamber.kind();
     const came = chamber.press(hands.indexOf(hand), apartNow(), bolts);
     if (came === 'thrown' && kind) return letGo(kind, hand);
@@ -281,7 +288,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       sounds.play('crack', 0.9, 0.75);
       sounds.play('blast', 0.5 + 0.4 * came.strength, 1.25);
       for (const hand of by) buzz(hand, 1, 250);
-      leapt(ways, came.strength, came.kind === 'one' ? 'one' : isByKey ? 'key' : 'both', came.kind === 'one' && came.isSecond);
+      leapt(ways, came.strength, came.kind === 'one' ? 'one' : isByKey ? 'key' : 'both', came.kind === 'one' && came.isSecond, came.kind === 'one' ? came.hand : 0);
     }
   }
   /** Light that gathers at the points of the wands that hold a charge, and sparks that reach out of them. It gives how much there is. */
@@ -540,15 +547,21 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       if (came) happens(came);
     },
     jump(isDown) {
-      if (isDown ? isStill || !mayLeap() || chamber.isGoing() || hands.length < 2 : false) return;
+      if (isDown ? isStill || isLimp || !mayLeap() || chamber.isGoing() || hands.length < 2 : false) return;
       leaps(leap.key(isDown, bolts));
     },
     refund,
     shake() { for (const hand of hands) buzz(hand, 0.9, 250); },
-    arm(pointer) {
+    give: giveBack,
+    dropLeap,
+    limp(now) {
+      isLimp = now;
+      if (now) dropLeap();
+    },
+    arm(pointer, grip) {
       const shard = createShard();
-      pointer.add(shard.object);
-      const hand: Hand = { pointer, shard, side: 'none' };
+      grip.add(shard.object);
+      const hand: Hand = { pointer, grip, shard, side: 'none' };
       hands.push(hand);
       const events = pointer as unknown as THREE.EventDispatcher<{ connected: { data: XRInputSource }; disconnected: object; selectstart: object; selectend: object }>;
       events.addEventListener('connected', ({ data }) => {
@@ -609,7 +622,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       nearLamp.intensity = near * unit ** FALLS;
       farLamp.intensity = far * unit ** FALLS;
 
-      const isBusy = !isStill && (passChamber(seconds) || leap.isBusy());
+      const isBusy = isLimp || !isStill && (passChamber(seconds) || leap.isBusy());
       const hasBoth = hands.length > 1 && hands.every(isThere);
       if (hasBoth) drawBolts(hands[0], hands[1], seconds);
       const aimed = new Set<Cloud>();
