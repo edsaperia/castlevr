@@ -31,7 +31,7 @@ var motion = (aa, ab, ba, bb) => ({
 });
 var STAY = motion(1, 0, 0, 1);
 var QUARTER = motion(0, -1, 1, 0);
-var HALF$2 = motion(-1, 0, 0, -1);
+var HALF$1 = motion(-1, 0, 0, -1);
 var THREE_QUARTERS = motion(0, 1, -1, 0);
 /** Across the line b = 0, in through the front gate, and across a = 0. */
 var ACROSS_A = motion(1, 0, 0, -1);
@@ -44,23 +44,23 @@ var MOTIONS = {
 	none: [STAY],
 	mirror: [STAY, ACROSS_A],
 	axisMirror: [STAY, ACROSS_AXIS],
-	halfTurn: [STAY, HALF$2],
+	halfTurn: [STAY, HALF$1],
 	quarterTurn: [
 		STAY,
 		QUARTER,
-		HALF$2,
+		HALF$1,
 		THREE_QUARTERS
 	],
 	twoMirrors: [
 		STAY,
-		HALF$2,
+		HALF$1,
 		ACROSS_A,
 		ACROSS_B
 	],
 	fourMirrors: [
 		STAY,
 		QUARTER,
-		HALF$2,
+		HALF$1,
 		THREE_QUARTERS,
 		ACROSS_A,
 		ACROSS_B,
@@ -70,7 +70,7 @@ var MOTIONS = {
 	eightfold: [
 		STAY,
 		QUARTER,
-		HALF$2,
+		HALF$1,
 		THREE_QUARTERS
 	]
 };
@@ -110,7 +110,7 @@ function sectorEdges(symmetry) {
 		case "halfTurn": return [{
 			from: "last",
 			to: "first",
-			by: indexOf(symmetry, HALF$2)
+			by: indexOf(symmetry, HALF$1)
 		}];
 		case "quarterTurn":
 		case "eightfold": return [{
@@ -3412,7 +3412,7 @@ function facesTowards(outline, i, out) {
 	return y * out[0] - x * out[1] > .99;
 }
 /** A quarter turn anticlockwise. For the direction of an outline's edge, it points into the cell. */
-var leftOf$1 = ([x, y]) => [-y, x];
+var leftOf = ([x, y]) => [-y, x];
 /** The edges of an anticlockwise outline; edge i starts at corner i. */
 function edgesOf(outline) {
 	return outline.map((from, i) => {
@@ -3433,7 +3433,7 @@ function insetOutline(outline, amount) {
 		const after = direction(corner, outline[(i + 1) % n]);
 		const cross = before[0] * after[1] - before[1] * after[0];
 		if (Math.abs(cross) < 1e-9) {
-			const inward = leftOf$1(after);
+			const inward = leftOf(after);
 			return [corner[0] + inward[0] * amounts[i], corner[1] + inward[1] * amounts[i]];
 		}
 		const p = -amounts[i] / cross;
@@ -4009,7 +4009,7 @@ function eightCorners(deep) {
 }
 var block$1 = (from, to) => Array.from({ length: (to - from + 1) ** 2 }, (_, i) => [from + Math.floor(i / (to - from + 1)), from + i % (to - from + 1)]);
 var eightSided = (deep) => block$1(-deep, deep).filter(([a, b]) => isInEightSided(deep, a, b));
-var CORNERS$1 = [
+var CORNERS = [
 	[1, 1],
 	[1, -1],
 	[-1, 1],
@@ -4033,8 +4033,8 @@ var SQUARE_TOWER = {
 };
 var LARGE_SQUARE_TOWER = {
 	cells: block$1(-1, 1),
-	octagons: [...CORNERS$1, [0, 0]],
-	turrets: CORNERS$1,
+	octagons: [...CORNERS, [0, 0]],
+	turrets: CORNERS,
 	climb: [
 		[0, 1],
 		[0, 0],
@@ -7250,7 +7250,7 @@ var FROM = [
 	"crypt"
 ];
 /** Half of what it takes of the earth, with its stone. */
-var HALF$1 = .5;
+var HALF = .5;
 /** How far apart it looks, and no longer than this under the castle: 24 m. */
 var STEP$2 = .15;
 var LONGEST = 12;
@@ -7279,10 +7279,10 @@ function findWayUnder(plan, only) {
 		const isClear = (far) => [
 			-.5,
 			0,
-			HALF$1
+			HALF
 		].every((aside) => {
 			const [x, y] = [middle[0] + out[0] * far - out[1] * aside, middle[1] + out[1] * far + out[0] * aside];
-			if (Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth + HALF$1) return false;
+			if (Math.abs(y * Exact.cos(angle) - x * Exact.sin(angle)) < halfWidth + HALF) return false;
 			const id = cellAt(cuts, cells, x, y);
 			return id === void 0 || !below.has(id) && !sunken.has(id);
 		});
@@ -7292,7 +7292,7 @@ function findWayUnder(plan, only) {
 			if ([
 				-.5,
 				0,
-				HALF$1
+				HALF
 			].some((aside) => castle.has(cellAt(cuts, cells, middle[0] + out[0] * far - out[1] * aside, middle[1] + out[1] * far + out[0] * aside) ?? ""))) clearAt = far;
 			if (clearAt > LONGEST) return [];
 		}
@@ -10566,14 +10566,6 @@ function fillsStorey(plan, x, y, floor) {
 		return u < porch.halfWidth && v > back && v < porch.depth && floor === 2;
 	});
 }
-// ../edsaperia/castle/src/materials/noise.ts
-/** A number in [0, 1) that depends only on the whole numbers given. */
-function hash01(a, b) {
-	let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
-	h = Math.imul(h ^ h >>> 15, 739982445);
-	h = Math.imul(h ^ h >>> 12, 695872825);
-	return ((h ^ h >>> 15) >>> 0) / 4294967296;
-}
 // ../edsaperia/castle/src/props/millWorks.ts
 /** Heights over the floor, and how deep in the room each is from the wall. `gain` is how much faster the upright shaft goes than the wheel. */
 var MILL = {
@@ -10998,7 +10990,7 @@ function find$1(storeys) {
 	return plan.rooms.filter((room) => room.floor === 1 && (room.purpose === "mill" || room.kind === "chamber" && !room.openToSky && !room.purpose && !room.cells.some((cell) => walked.has(`1 ${cell}`)))).flatMap((room) => room.cells.flatMap((cell) => storeys.cells.get(cell).sides.flatMap((side) => {
 		const stand = storeys.standing(1, cell, side);
 		if (stand.kind !== "wall" || stand.opening || side.length < 1.5 || !storeys.isOverChannel(side.beyond)) return [];
-		const inwards = leftOf$1(direction(side.from, side.to));
+		const inwards = leftOf(direction(side.from, side.to));
 		return [{
 			room,
 			cell,
@@ -11393,7 +11385,7 @@ function besideOctagon(floorsHigh) {
 function fillBesideOctagon(maker, a, b, centre, base, floorsHigh) {
 	const [outer, inner] = distance(a.at, centre) > distance(b.at, centre) ? [a, b] : [b, a];
 	const { arch, rib, bends, along: half } = besideOctagon(floorsHigh);
-	const n = leftOf$1(direction(a.at, b.at));
+	const n = leftOf(direction(a.at, b.at));
 	const at = (k, z, into = 0) => {
 		const [x, y] = along(inner.at, outer.at, k);
 		return [
@@ -11574,7 +11566,7 @@ function vault(maker, outline, centre, base, floorsHigh, isOpen, reachAt = NO_RE
 		}
 		const open = isOpen(i);
 		if (open === false) return;
-		const n = leftOf$1(direction(a.at, b.at));
+		const n = leftOf(direction(a.at, b.at));
 		if (open !== true) {
 			const { along: half } = besideOctagon(floorsHigh);
 			const [first, second] = open;
@@ -11623,7 +11615,7 @@ function vault(maker, outline, centre, base, floorsHigh, isOpen, reachAt = NO_RE
 	});
 	corners.forEach(({ at, rib, rim }, i) => {
 		const d = direction(at, centre);
-		const n = leftOf$1(d);
+		const n = leftOf(d);
 		const size = distance(at, centre);
 		const on = (k, side, down) => [
 			at[0] + d[0] * k * size + n[0] * side,
@@ -11685,7 +11677,7 @@ function vault(maker, outline, centre, base, floorsHigh, isOpen, reachAt = NO_RE
 /** Boards on beams. The beams run along the plan's diagonal `way`, cut to the cell. */
 function timberCeiling(maker, outline, centre, height, way) {
 	maker.level("Plank floor", centre, outline, height, true);
-	const n = leftOf$1(way);
+	const n = leftOf(way);
 	for (const aside of [-.43, .43]) {
 		const on = [centre[0] + n[0] * aside, centre[1] + n[1] * aside];
 		const cuts = outline.flatMap((p, i) => {
@@ -11871,7 +11863,7 @@ function crenels(edge) {
 // ../edsaperia/castle/src/castle/halfWall.ts
 function frameOf$1(from, to, base) {
 	const d = direction(from, to);
-	const n = leftOf$1(d);
+	const n = leftOf(d);
 	return {
 		length: Math.hypot(to[0] - from[0], to[1] - from[1]),
 		at: (s, t, z) => [
@@ -12146,7 +12138,7 @@ function spiralFlight(maker, octagon, centre, landing, base, goesOn = false) {
 }
 /** A thin low wall between two places, down to the underside of the landing it guards. */
 function guard(maker, p, q, base) {
-	const n = leftOf$1(direction(p, q));
+	const n = leftOf(direction(p, q));
 	const half = .035;
 	const at = ([x, y], side, z) => [
 		x + n[0] * side,
@@ -12175,7 +12167,7 @@ function guard(maker, p, q, base) {
 }
 /** A straight flight over two cells, from the middle of the edge at its foot to the middle of the edge at its head. */
 function straightFlight(maker, foot, head, width, base) {
-	const n = leftOf$1(direction(foot, head));
+	const n = leftOf(direction(foot, head));
 	const half = width / 2 - HALF_WALL;
 	const at = (k, side, z) => {
 		const [x, y] = along(foot, head, k);
@@ -12802,7 +12794,7 @@ function lanesOf(storeys, room) {
 	for (const id of cells) for (const side of storeys.cells.get(id).sides) {
 		const stand = storeys.roundFloor(floor, id, side);
 		if (stand.kind !== "wall" || !stand.opening) continue;
-		const [at, n] = [middleOf$6(side.from, side.to), leftOf$1(direction(side.from, side.to))];
+		const [at, n] = [middleOf$6(side.from, side.to), leftOf(direction(side.from, side.to))];
 		const isGrille = stand.opening.toLowerCase().endsWith("grille");
 		const deep = isGrille ? BEFORE_GRILLE : BEFORE_WAY;
 		doorways.push(strip(at, [at[0] + n[0] * deep, at[1] + n[1] * deep], wayThrough(stand.opening, side.length).width / 2 + .03));
@@ -12924,7 +12916,7 @@ function find(storeys) {
 	};
 	const walls = kitchen.cells.flatMap((cell) => storeys.cells.get(cell).sides.flatMap((side, i) => {
 		if (side.length < 1.5 || !isPlain(kitchen, cell, i)) return [];
-		const inwards = leftOf$1(direction(side.from, side.to));
+		const inwards = leftOf(direction(side.from, side.to));
 		return [{
 			room: kitchen,
 			cell,
@@ -13102,7 +13094,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 		const stand = storeys.standing(floor, cell.id, side);
 		return stand.kind === "wall" && !stand.opening && side.length > .99 && !hasWindow(floor, cell.id, i) && !isAtLiftHead(plan, floor, cell.id) ? [side] : [];
 	});
-	const inwardOf = ({ from, to }) => leftOf$1(direction(from, to));
+	const inwardOf = ({ from, to }) => leftOf(direction(from, to));
 	const onWall = (kind, room, side, height) => {
 		const n = inwardOf(side);
 		return lamp(kind, room, [
@@ -13368,7 +13360,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 		const { from, to } = storeys.cells.get(climbTo.cell).sides[climbTo.side];
 		const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 		const along = direction(from, to);
-		const inwards = leftOf$1(along);
+		const inwards = leftOf(along);
 		const up = BY_WINDOW.up + (ledges.some(({ floor, ends }) => floor === climbTo.floor && ends.some(({ cell, side }) => cell === climbTo.cell && side === climbTo.side)) ? BY_WINDOW.overLedge : 0);
 		const aside = distance(middle, climbTo.wall.to) > distance(middle, climbTo.wall.from) ? BY_WINDOW.aside : -BY_WINDOW.aside;
 		return [lamp("Lantern", null, [
@@ -13382,7 +13374,7 @@ function placeLamps({ storeys, chance, hasVault, ceilingOver, hasWindow, workRoo
 		if (!plantWall) return [];
 		const { from, to } = plantWall;
 		const [along, middle] = [direction(from, to), [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]];
-		const out = leftOf$1(along);
+		const out = leftOf(along);
 		const [aside, far] = [Math.min(BY_VINE.aside, distance(from, to) / 2 - .25), HALF_WALL];
 		return [lamp("Lantern", null, [
 			middle[0] + along[0] * aside + out[0] * far,
@@ -13665,7 +13657,7 @@ var RoomFloor = class {
 				this.walls.push(strip(from, to, HALF_WALL));
 				if (hasWindow(floor, id, i)) this.windows.push(strip(from, to, HALF_WALL));
 				if (stand.kind !== "wall" || !stand.opening) return;
-				const [nx, ny] = leftOf$1(direction(from, to));
+				const [nx, ny] = leftOf(direction(from, to));
 				const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 				this.ways.push([middle[0] + nx * .32, middle[1] + ny * .32]);
 			});
@@ -13915,7 +13907,7 @@ var RoomFloor = class {
 	}
 	/** Stands a piece against a wall, in its middle or as near one end as it goes. */
 	against({ side: { from, to, length } }, size, isMiddle) {
-		const [d, n] = [direction(from, to), leftOf$1(direction(from, to))];
+		const [d, n] = [direction(from, to), leftOf(direction(from, to))];
 		const facing = Exact.atan2(n[1], n[0]);
 		const most = length / 2 - HALF_WALL - size.width / 2;
 		if (most < 0) return void 0;
@@ -14298,7 +14290,7 @@ function railedWalls(storeys, chance, isTaken) {
 			const stand = storeys.standing(1, cell, side);
 			if (stand.kind !== "wall" || stand.opening || storeys.opening(1, cell, beyond) || isTaken(1, cell, i)) return [];
 			if (storeys.hasSharpEnd(cell, side) || storeys.hasSharpEnd(beyond, side)) return [];
-			const n = leftOf$1(direction(from, to));
+			const n = leftOf(direction(from, to));
 			const at = middleOf$5([from, to]);
 			if (style === "alternate" && Math.round((at[0] * n[1] - at[1] * n[0]) / length) % 2 !== 0) return [];
 			return [{
@@ -16742,7 +16734,7 @@ function bridgePiersOf(storeys) {
 /** The plain wall under and beside a side of a high room, if it is one to climb. */
 function wallBelow(storeys, roofs, floor, { from, to, length }, bridgePiers) {
 	const along = direction(from, to);
-	const inwards = leftOf$1(along);
+	const inwards = leftOf(along);
 	const place = (s, out) => [from[0] + along[0] * s - inwards[0] * out, from[1] + along[1] * s - inwards[1] * out];
 	const isOpen = (one, at) => {
 		const cell = storeys.cellAt(...at);
@@ -16819,7 +16811,7 @@ function isUnderIt(storeys, { cell, side, floor: top, wall: { low } }, floor, { 
 function isBeforeClimb({ wall }, from, to, low, high) {
 	if (high <= wall.low || low >= wall.high) return false;
 	const along = direction(wall.from, wall.to);
-	const inwards = leftOf$1(along);
+	const inwards = leftOf(along);
 	const length = distance(wall.from, wall.to);
 	return [
 		0,
@@ -16952,7 +16944,7 @@ function chooseLedges(storeys, sill, climbTo, isFree) {
 			})).sort((a, b) => distance(a.at, [x, y]) - distance(b.at, [x, y]))[0];
 			const own = storeys.at(floor, cell);
 			if (!isRoom(own) || !isFree(own, cell, side.k)) return void 0;
-			const inwards = leftOf$1(direction(sides[side.k].from, sides[side.k].to));
+			const inwards = leftOf(direction(sides[side.k].from, sides[side.k].to));
 			return {
 				room,
 				cell,
@@ -16977,7 +16969,7 @@ function chooseLedges(storeys, sill, climbTo, isFree) {
 function wallAt({ foot, ends: [{ at: one }, { at: other }], out }) {
 	const along = direction(one, other);
 	const [a, b] = [[one[0] - along[0] * PAST, one[1] - along[1] * PAST], [other[0] + along[0] * PAST, other[1] + along[1] * PAST]];
-	const left = leftOf$1(along);
+	const left = leftOf(along);
 	const [from, to] = left[0] * out[0] + left[1] * out[1] > 0 ? [a, b] : [b, a];
 	return {
 		from: [...from],
@@ -17552,7 +17544,7 @@ function addPost({ posts }, room, at, facing) {
 /** A bay between two places, with a post at each. */
 function guardBay(rails, room, from, to) {
 	const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-	const n = leftOf$1(direction([from[0], from[1]], [to[0], to[1]]));
+	const n = leftOf(direction([from[0], from[1]], [to[0], to[1]]));
 	for (const at of [from, to]) addPost(rails, room, at, Exact.atan2(n[1], n[0]));
 	const at = (share) => [
 		0,
@@ -17752,7 +17744,7 @@ function buildWalkway(maker, rails, room, storeys, walkway) {
 		}));
 	});
 	const stand = (i, along, out, z) => {
-		const n = leftOf$1(direction(...sides[i].edge));
+		const n = leftOf(direction(...sides[i].edge));
 		addPost(rails, room, frames[i].at(along, out, z), Exact.atan2(n[1], n[0]));
 	};
 	spots.forEach((stops, i) => {
@@ -17812,7 +17804,7 @@ var APART$1 = .155;
 function buildBalustrades({ bays, posts }, makerFor) {
 	for (const { room, from, to } of bays) {
 		const maker = makerFor(room, [from[0], from[1]]);
-		const n = leftOf$1(direction([from[0], from[1]], [to[0], to[1]]));
+		const n = leftOf(direction([from[0], from[1]], [to[0], to[1]]));
 		const at = ([x, y, z], aside, up) => [
 			x + n[0] * aside,
 			y + n[1] * aside,
@@ -17895,7 +17887,7 @@ function balustersOf({ bays }) {
 	const length = RAIL.from - PLINTH.to;
 	const pieces = bays.flatMap(({ room, from, to }) => {
 		const count = Math.max(1, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / APART$1));
-		const n = leftOf$1(direction([from[0], from[1]], [to[0], to[1]]));
+		const n = leftOf(direction([from[0], from[1]], [to[0], to[1]]));
 		return Array.from({ length: count }, (_, k) => {
 			const share = (k + .5) / count;
 			const [x, y, z] = [
@@ -17999,7 +17991,7 @@ function outerWalls({ plan, storeys, roofs, windows, blind }) {
 		}
 		if (!storeys.isInside(id)) low = Math.max(low, wallCoveredTo(plan, from, to, true));
 		const along = direction(from, to);
-		const out = leftOf$1(along);
+		const out = leftOf(along);
 		if (floor === 1 && isUnderEntrance(plan, (from[0] + to[0]) / 2 + out[0] * .4, (from[1] + to[1]) / 2 + out[1] * .4, 0)) return;
 		const high = base + FLOOR$3;
 		if (low > high - .3) return;
@@ -20234,7 +20226,7 @@ var placed = (meshes) => meshes.map((mesh) => ({
 	...mesh,
 	extent: extentOf(mesh.positions, mesh.index)
 }));
-var DIAGONAL$1 = Math.SQRT1_2;
+var DIAGONAL = Math.SQRT1_2;
 /** The faces of one material. A castle has some 300,000 corners, so nothing here makes a list for each. */
 var Sheet = class {
 	/** How many corners there are. */
@@ -20256,8 +20248,8 @@ var Sheet = class {
 		this.normals[at * 4 + 1] = Math.round(nz * 127);
 		this.normals[at * 4 + 2] = Math.round(-ny * 127);
 		if (isFlat) {
-			this.uvs[at * 2] = (x + y) * DIAGONAL$1;
-			this.uvs[at * 2 + 1] = (y - x) * DIAGONAL$1;
+			this.uvs[at * 2] = (x + y) * DIAGONAL;
+			this.uvs[at * 2 + 1] = (y - x) * DIAGONAL;
 		} else {
 			const level = Math.hypot(nx, ny);
 			this.uvs[at * 2] = x * (-ny / level) + y * (nx / level);
@@ -21076,7 +21068,7 @@ var EDGE = HALF_CELL - .06;
 */
 function openFlight(maker, guard, [first, corner, last], middle, base, isInOpen) {
 	const run = (centre, way, low) => {
-		const left = leftOf$1(way);
+		const left = leftOf(way);
 		const inner = (middle[0] - centre[0]) * left[0] + (middle[1] - centre[1]) * left[1] > 0 ? 1 : -1;
 		const outer = -inner * (isInOpen ? HALF_CELL : HALF_CELL - HALF_WALL);
 		const [near, far] = inner > 0 ? [outer, HALF_CELL] : [-HALF_CELL, outer];
@@ -21184,7 +21176,7 @@ function sunkenSteps(maker, guard, { at, length }, depth, ends) {
 }
 /** A balustrade along one side of a square cell, the side towards `out`. */
 function guardSide(guard, [x, y], out, height) {
-	const n = leftOf$1(out);
+	const n = leftOf(out);
 	const at = (side) => [
 		x + out[0] * EDGE + n[0] * side,
 		y + out[1] * EDGE + n[1] * side,
@@ -21194,7 +21186,7 @@ function guardSide(guard, [x, y], out, height) {
 }
 /** A level square of stone over a whole cell, with its top at `height`. Walls round it cover its edges. */
 function slab(maker, centre, way, height) {
-	const n = leftOf$1(way);
+	const n = leftOf(way);
 	const half = HALF_CELL;
 	const corners = [
 		[-half, -half],
@@ -21266,7 +21258,7 @@ function buildDeck(castle, rails, { well, shaft, deck }) {
 	slab(maker, centre, way, height);
 	const landing = well.landings.at(-1);
 	for (const { beyond } of sides) if (beyond && well.cells.includes(beyond) && beyond !== shaft && beyond !== landing) guardSide((from, to) => guardBay(rails, wellRoom(castle, well), from, to), centre, direction(centre, cells.get(beyond).centre), height);
-	const n = leftOf$1(way);
+	const n = leftOf(way);
 	const at = (along, side, up) => [
 		middle[0] - way[0] * along + n[0] * side,
 		middle[1] - way[1] * along + n[1] * side,
@@ -22314,90 +22306,6 @@ function chooseWorkRooms({ storeys, hasWindow }) {
 	});
 	for (let k = 0; kitchen && k < STORES.most; k++) choose("store room", ({ room, area, at }) => !isWayThrough(room) && room.floor === kitchen.room.floor && area < STORES.largest && distance(at, kitchen.at) < STORES.reach, ({ area, at }) => distance(at, kitchen.at) + area);
 	return chosen;
-}
-// ../edsaperia/castle/src/castle/slabs.ts
-/** A stone, with half a joint on every side; and that half, as a share of it: a joint is 3.5 cm wide. */
-var SLAB = metres(2 / 3);
-var HALF = metres(.0175) / SLAB;
-var DIAGONAL = Math.SQRT1_2;
--DIAGONAL;
-var slabAt = ([x, y]) => [Math.floor((x + y) * DIAGONAL / SLAB), Math.floor((y - x) * DIAGONAL / SLAB)];
-/** A stone's corners between its joints, as shares of its square. */
-var CORNERS = [
-	[HALF, HALF],
-	[1 - HALF, HALF],
-	[1 - HALF, 1 - HALF],
-	[HALF, 1 - HALF]
-];
-/** What is left of a convex face on the left of a line from one place to another. */
-function leftOf(face, [ax, ay], [bx, by]) {
-	const side = ([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-	const sides = face.map(side);
-	if (sides.every((one) => one >= -1e-9)) return face;
-	return face.flatMap((p, i) => {
-		const q = face[(i + 1) % face.length];
-		const [s, t] = [sides[i], sides[(i + 1) % face.length]];
-		const cut = s < -1e-9 && t > 1e-9 || s > 1e-9 && t < -1e-9 ? [[p[0] + (q[0] - p[0]) * s / (s - t), p[1] + (q[1] - p[1]) * s / (s - t)]] : [];
-		return s >= -1e-9 ? [p, ...cut] : cut;
-	});
-}
-var areaOf = (face) => face.reduce((sum, [x, y], i) => {
-	const [u, v] = face[(i + 1) % face.length];
-	return sum + (x * v - u * y) / 2;
-}, 0);
-/** The outline as convex pieces: itself, or where it turns inwards the triangles from its middle to each of its sides. */
-function convex(centre, outline) {
-	return outline.every(([x, y], i) => {
-		const [[a, b], [c, d]] = [outline[(i + 1) % outline.length], outline[(i + 2) % outline.length]];
-		return (a - x) * (d - b) - (b - y) * (c - a) >= -1e-9;
-	}) ? [outline] : outline.map((p, i) => [
-		centre,
-		p,
-		outline[(i + 1) % outline.length]
-	]);
-}
-/** The faces of the stones over an outline that can all be seen from `centre`, anticlockwise: each stone's own, cut where the outline ends. */
-function slabsOver(centre, outline) {
-	const at = outline.map(slabAt);
-	const [columns, rows] = [at.map(([column]) => column), at.map(([, row]) => row)];
-	const pieces = convex(centre, outline);
-	const found = [];
-	for (let column = Math.min(...columns); column <= Math.max(...columns); column++) for (let row = Math.min(...rows); row <= Math.max(...rows); row++) {
-		const whole = CORNERS.map(([a, b]) => {
-			const [p, q] = [(column + a) * SLAB, (row + b) * SLAB];
-			return [(p - q) * DIAGONAL, (p + q) * DIAGONAL];
-		});
-		const faces = pieces.map((piece) => piece.reduce((left, p, i) => left.length ? leftOf(left, p, piece[(i + 1) % piece.length]) : left, whole)).filter((face) => face.length > 2 && areaOf(face) > 1e-6);
-		if (faces.length > 1 && faces.reduce((sum, face) => sum + areaOf(face), 0) > areaOf(whole) - 1e-6) found.push({
-			column,
-			row,
-			face: whole
-		});
-		else for (const face of faces) found.push({
-			column,
-			row,
-			face
-		});
-	}
-	return found;
-}
-/**
-* Under them, whole from wall to wall, lies what shows in their joints: so near under that what stands on them stands level,
-* that nobody sees under a wall along a joint, and that no foot finds a crack; and far enough that it never shows through
-* them, down a long room or corridor, for want of a difference in depth.
-*/
-var BED = metres(.003);
-/** Lays them in a cell, their tops at `height`. */
-function laySlabs(maker, centre, outline, height) {
-	maker.level("Wrought iron", centre, outline, height - BED);
-	for (const { column, row, face } of slabsOver(centre, outline)) {
-		const [u, v] = [hash01(column * 131 + row, 7) * 9, hash01(column * 131 + row, 8) * 9];
-		maker.picture("Carved stone", face.map(([x, y]) => [
-			x,
-			y,
-			height
-		]), (i) => [(face[i][0] + face[i][1]) * DIAGONAL + u, (face[i][1] - face[i][0]) * DIAGONAL + v]);
-	}
 }
 // ../edsaperia/castle/src/castle/dressCastle.ts
 /** They are small, for the castle hides them one by one: a patch costs no draw of its own (`stoneView.ts`). */
@@ -23476,7 +23384,7 @@ var Dresser = class {
 			const sunk = room.floor === 1 ? this.storeys.sunken.get(id) : void 0;
 			if (!sunk?.steps) {
 				const [made, height] = [this.floorOf(room), base + (room.openToSky ? .01 : 0) - (sunk?.depth ?? 0)];
-				if (made === "Slab floor") laySlabs(maker, centre, cell.outline, height);
+				if (made === "Slab floor") maker.level("Flagstone floor", centre, cell.outline, height);
 				else maker.level(made, centre, cell.outline, height);
 			}
 		}

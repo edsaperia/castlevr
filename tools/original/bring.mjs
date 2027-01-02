@@ -32,8 +32,9 @@ const lists = {
       if (!GATES[0].test(code)) throw new Error('The light through the gates is made some other way now.');
       if (!BOARDS[0].test(code)) throw new Error('Doors that lead nowhere are made some other way now.');
       if (!code.includes(POST[0])) throw new Error('The posts of low walls are made some other way now.');
+      if (!code.includes(SLABS[0])) throw new Error('Floors of slabs are laid some other way now.');
       if (!code.includes(TOLD[0])) throw new Error('What a castle tells of itself is told some other way now.');
-      return code.replace(...GATES).replace(...BOARDS).replace(...TOLD).replace(POST[0], () => POST[1]);
+      return code.replace(...GATES).replace(...BOARDS).replace(...TOLD).replace(...SLABS).replace(POST[0], () => POST[1]);
     }
     if (path.endsWith('/architecture/planCells.ts')) {
       const code = readFileSync(path, 'utf8');
@@ -54,6 +55,8 @@ const GATES = [/for \(const \{ cell \} of this\.plan\.gates\) \{([\s\S]*?)isGate
 const BOARDS = [/(private blindBack\([^)]*\)) \{([\s\S]*?)panel\(maker, 'Wrought iron', frame, near, far, 0\.004, /, `$1 {
     const { floor, cell, side, style } = arguments[2];
     const look = arguments[2].look = style.isGrand ? 'door' : this.chance(\`filled \${floor} \${cell} \${side}\`) < 0.35 ? 'stones' : 'alcove';$2panel(maker, look === 'door' ? 'Wrought iron' : look === 'stones' ? 'Rubble wall' : 'Carved stone', frame, near, far, 0.004, `];
+/** Its great square slabs, all alike with iron in their joints, are for a game over there, and here they would be huge: such rooms have the paving of their house. */
+const SLABS = ["if (made === 'Slab floor') laySlabs(maker, centre, cell.outline, height);", "if (made === 'Slab floor') maker.level('Flagstone floor', centre, cell.outline, height);"];
 const TOLD = ['storeys, rooms, roomNumbers, outside,', 'storeys, rooms, roomNumbers, outside, blind: this.blind,'];
 /**
  * A post where low walls end or turn is made over there by the cells that have the corner, each its own share. At the edge of a castle that is
