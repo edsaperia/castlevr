@@ -6,7 +6,7 @@ An endless bridge with castle after castle on it, to explore with a VR headset, 
 - **Left stick:** walk, over floors, stairs and bridges. No way leads out of the walls.
 - **Right stick:** turn, faster the further you push it.
 - **Either trigger:** point at a cloud, which lights up and crackles, and press once to draw out its lightning; you can walk on as it pours.
-  Keep the trigger pressed and sweep over more clouds to draw from each of them. Several can pour at once. A cloud gives one bolt, and you can hold thirty. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
+  Keep the trigger pressed and sweep over more clouds to draw from each of them. Several can pour at once. A cloud gives one bolt, and you can hold ten, and more with the runes for it. Point anywhere else to let a bolt go. Your hands are shards of crystal that point
   where you aim, and each bolt that you hold is a thin arc between them.
 - **A, B, X or Y:** pause. The board has a switch for the mechs: friendly, as they are at first, hostile, or off, and the way to the church and back.
 
@@ -29,7 +29,7 @@ To try things without a headset, press Play here: W, A, S and D walk, the mouse 
 Clouds hang under the ceilings of rooms, and high in the sky in the open, and are larger the higher they are. They gather most where you have not taken any yet: an area gives three, and then only one more every minute and a half. So move on.
 Under the open sky there is always one to be seen ahead, or overhead where there are walls ahead.
 
-Six treasures lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
+Six scrolls lie about the labyrinth at any time. Walk up to one to take it, and another turns up somewhere else.
 
 Mechs come for you, three at the most. They start out of your sight and keep their distance. Most lob slow shells at where you stand; two
 kinds have miniguns, which take a while to spin up and turn slowly. One bolt breaks one up. Being hit shows red and hurts nothing but
@@ -58,7 +58,7 @@ Its factions fight in their own ways too: snipers with one long shot over 200 m,
 They defend their castle: some come out of its gates towards you, and others stand on its roofs, balconies and walls and shoot from there. Each castle has so many guards and no more: those you leave on its upper floors shoot after you when you go on. From a few castles on, a giant waits in one of its halls: they come up to 9 m tall.
 Four factories stand in each castle, two of each faction, most of them in its top rooms and dead ends. Each keeps making mechs until a few of its own are about, up to the size that finds its way out from there. Three bolts destroy one; those left working send mechs after you until you are at the next castle. While you are in a castle, a shield in the faction's colours stands at the top of your view for each that still works, under a small castle that marks the way on.
 
-Small mechs are quick and fall to one bolt. Larger ones are slower and take up to five, and lose parts and catch fire on the way. Where no light gets in it is dark, and the mechs there carry torches. Treasures lie in dead ends.
+Small mechs are quick and fall to one bolt. Larger ones are slower and take up to five, and lose parts and catch fire on the way. Where no light gets in it is dark, and the mechs there carry torches. Scrolls lie in dead ends.
 
 The longer gaps have wild country in them: woods of crooked trees, rocks, bushes and tall grass, on ground that is never the same twice, with hills, valleys,
 cliffs, giant steps, or ways side by side at different heights, and streams that find their way down over it and fall over its cliffs.
@@ -92,7 +92,7 @@ castles are, how long they are and how many sections stand at once. `layout.ts` 
 `world.ts` has them walked on, `lands.ts` says which season, weather and house a land has, `factions.ts` whose it is and how they fight
 (what that can be is `Ways` in `src/vr/foes.ts`), `ground.ts` makes stairs, valleys, high walks and wings, `terrain.ts` the lie of the land in wild country and `wild.ts` what is on it, `houseSets.ts` paints the stone of the next land while it is out of sight, `rain.ts` draws rain and snow, and `bridge.ts` draws the rest.
 
-`src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the loot (`loot.ts`), the pause
+`src/vr/` is the rest of what is made for this page: the church (`plan.ts`, `church.ts`), the lamps (`lamps.ts`), the scrolls (`loot.ts`), the golem (`golem.ts`), the ring of runes (`runes.ts` for its rules, `ring.ts`), the pause
 (`menu.ts`), the hearts (`hearts.ts`), the clouds, the lightning and its sounds (`clouds.ts`, `haunts.ts`, `shards.ts`, `storm.ts`, `arcs.ts`,
 `crackle.ts`, `sounds.ts`), the mechs (`foes.ts` for what they do and `hunt.ts` for how they look), and the whole of it together
 (`vrChurch.ts`). `src/mechs/` holds the shapes of the mechs, which
