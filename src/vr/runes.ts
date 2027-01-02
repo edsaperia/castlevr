@@ -11,32 +11,41 @@ const FOOT = COLS / 2;
 /** What a row of a system does, as it is told to the player, with one, two and three runes in it. `name` is only for us. */
 export interface Ability { name: string; says: readonly [string, string, string] }
 const ability = (name: string, ...says: [string, string, string]): Ability => ({ name, says });
-const sentry = (name: string) => ability(name, `You can have 1 ${name} sentry standing.`, `You can have 2 ${name} sentries standing.`, `You can have 3 ${name} sentries standing.`);
-const sense = (things: string) => ability(things, ...(['30 m', '60 m', '120 m'].map((far) => `You see ${things} through walls within ${far}.`) as [string, string, string]));
 /** Clockwise from the top. The top place of the ring is the middle one of the first. */
 export const SYSTEMS: readonly { name: string; rows: readonly [Ability, Ability, Ability] }[] = [
   { name: 'STRIKE', rows: [
-    ability('bounce', 'Your bolts bounce off walls once.', 'Your bolts bounce off walls twice.', 'Your bolts bounce off walls three times.'),
-    ability('chain', 'A hit jumps on to 1 more enemy.', 'A hit jumps on to 2 more enemies.', 'A hit jumps on to 3 more enemies.'),
-    ability('scope', 'A lens outlines the enemies in view, magnified 2 times.', 'A lens outlines the enemies in view, magnified 4 times.', 'A lens outlines the enemies in view, magnified 8 times.'),
+    ability('bounce', 'Your strikes now reflect', 'Your strikes now reflect twice', 'Your strikes now reflect thrice'),
+    ability('chain', 'Your strikes now chain once', 'Your strikes now chain twice', 'Your strikes now chain thrice'),
+    ability('scope', 'You now see further to strike', 'You now see much further to strike', 'You now see great distances to strike'),
   ] },
   { name: 'SHIELD', rows: [
-    ability('widen', 'Your shields are 45 cm across.', 'Your shields are 60 cm across.', 'Your shields are 80 cm across.'),
-    ability('harden', 'Each shield takes 2 hits.', 'Each shield takes 3 hits.', 'Each shield takes 4 hits.'),
-    ability('reflect', 'Blocked shots bounce off your shield.', 'Blocked shots bounce towards an enemy.', 'Blocked shots bounce back to the shooter.'),
+    // Without a rune here there are no shields at all.
+    ability('widen', 'You now have shields', 'You now have large shields', 'You now have great shields'),
+    ability('harden', 'Your shields now hold twice', 'Your shields now hold thrice', 'Your shields now hold four times'),
+    // By the angle of the shield; then each gives a bolt; then back to whoever shot.
+    ability('reflect', 'Your shields now reflect strikes', 'Your shields now absorb strikes', 'Your shields now return strikes'),
   ] },
   { name: 'POWER', rows: [
-    ability('yield', 'Each cloud gives you 2 bolts.', 'Each cloud gives you 3 bolts.', 'Each cloud gives you 4 bolts.'),
-    ability('capacity', 'You can carry 20 bolts.', 'You can carry 30 bolts.', 'You can carry 40 bolts.'),
-    ability('recharge', 'A bolt comes back every 10 seconds.', 'A bolt comes back every 6 seconds.', 'A bolt comes back every 3 seconds.'),
+    // Clouds within reach pour into the player by themselves, one after another.
+    ability('yield', 'Nearby clouds now channel themselves', 'Nearby clouds now channel themselves at a distance', 'Nearby clouds now channel themselves at great distances'),
+    ability('capacity', 'You now hold more power', 'You now hold much more power', 'You now hold power in great amounts'),
+    ability('recharge', 'Power now returns slowly', 'Power now returns by itself', 'Power now returns quickly'),
   ] },
   { name: 'MOTION', rows: [
-    ability('speed', 'You move a bit faster.', 'You move faster.', 'You move much faster.'),
-    ability('reflex', 'Time slows to half when a shot is within 5 m.', 'Time slows to a quarter when a shot is within 10 m.', 'Time slows to a tenth when a shot is within 15 m.'),
-    ability('jump', 'Your thunder jump goes high.', 'Your thunder jump goes higher.', 'Your thunder jump goes highest.'),
+    ability('speed', 'You now move faster', 'You now move at speed', 'You now move at great speed'),
+    ability('reflex', 'Your reflexes are now quick', 'Your reflexes are now very quick', 'You now have extreme reflexes'),
+    ability('jump', 'Double downward strikes propel you', 'Double downward strikes propel you far', 'Double downward strikes propel you great distances'),
   ] },
-  { name: 'SENTRY', rows: [sentry('gatling'), sentry('sniper'), sentry('mortar')] },
-  { name: 'SENSES', rows: [sense('fabricators'), sense('enemies'), sense('scrolls')] },
+  { name: 'SENTRY', rows: [
+    ability('gatling', 'You can now summon a gatling sentry', 'You can now summon two gatling sentries', 'You can now summon three gatling sentries'),
+    ability('sniper', 'You can now summon a sniper sentry', 'You can now summon two sniper sentries', 'You can now summon three sniper sentries'),
+    ability('mortar', 'You can now summon a mortar sentry', 'You can now summon two mortar sentries', 'You can now summon three mortar sentries'),
+  ] },
+  { name: 'SENSES', rows: [
+    ability('fabricators', 'You now sense nearby forges', 'You now sense enemy forges at a distance', 'You now sense enemy forges at great distances'),
+    ability('enemies', 'You now sense nearby golems', 'You now sense golems at a distance', 'You now sense enemy golems at great distances'),
+    ability('scrolls', 'You now sense nearby words of power', 'You now sense words of power at a distance', 'You now sense words of power at great distances'),
+  ] },
 ];
 
 type Cell = readonly [number, number];

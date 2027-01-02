@@ -33,6 +33,8 @@ const PACED = 0.09;
 const FALLS = 1.4;
 /** Clouds that pour at once are each drawn with three arcs, for as many as this: nobody presses faster. */
 const POURS = 10;
+/** Seconds from one cloud that pours by itself to the next. */
+const HARVESTS = 1.2;
 /** The arcs that there can be at once. */
 const ARCS = { left: [0, 4], right: [4, 8], shot: [8, 10], struck: [10, 16], teased: [16, 26], pouring: [26, 26 + POURS * 3], held: [26 + POURS * 3, 26 + POURS * 3 + MOST_BOLTS] } as const;
 const MOST_ARCS = ARCS.held[1];
@@ -163,9 +165,9 @@ export interface StormParts {
   head: THREE.Object3D;
   /** Hears that there are too few bolts for a sentry, or for a jump. */
   tooFew(wanted: 'sentry' | 'jump'): void;
-  /** How many bolts the player can hold, and how many each cloud gives them. */
+  /** How many bolts the player can hold, and from how far off clouds pour into them by themselves, in metres. */
   carries(): number;
-  yields(): number;
+  reaches(): number;
   /** Whether a trigger that is pulled, or let go, is for something else: then a hand does nothing with it. */
   isTaken(hand: number, isDown: boolean): boolean;
   /** Whether a thunder jump can be made now. */
@@ -174,7 +176,7 @@ export interface StormParts {
   leapt(ways: readonly THREE.Vector3[], strength: number, by: 'both' | 'one' | 'key', isSecond: boolean, hand: number): void;
 }
 
-export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, carries, yields, isTaken, mayLeap, leapt }: StormParts): Storm {
+export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, canSee, strikes, glows, sounds, strike, isAimedAt, sentries, head, tooFew, carries, reaches, isTaken, mayLeap, leapt }: StormParts): Storm {
   const object = new THREE.Group();
   const sky = createClouds(Math.random, placeOne, placeNeeded);
   const own = createRng(5);
@@ -205,7 +207,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
   /** Those that pour, each with its own arcs. */
   interface Pour { cloud: Cloud; hand: Hand; isOver: boolean; /** Where the hand was. */ held: THREE.Vector3; slot: number }
   let pours: Pour[] = [];
-  const powerNow = () => pours.reduce((sum, { cloud }) => sum + cloud.drained * yields(), bolts);
+  const powerNow = () => pours.reduce((sum, { cloud }) => sum + cloud.drained, bolts);
   let sinceThunder = Infinity;
   /** The bolts that are seen: one, or two at once of a jump, each with its own arcs. */
   interface Shot { hand: Hand; at: THREE.Vector3; facing: THREE.Vector3; age: number; hasGhost: boolean; bright: number; lines: readonly [number, number]; struck: readonly [number, number] }
@@ -229,7 +231,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     aim(hand);
     if (isAimedAt(from, pointing)) return undefined;
     // Whoever has all that they can hold leaves the rest for later.
-    if (bolts + pours.length * yields() >= carries()) return undefined;
+    if (bolts + pours.length >= carries()) return undefined;
     from.multiplyScalar(METRES_PER_UNIT);
     return sky.pointedAt(from, pointing, (at) => canSee(from, at));
   }
@@ -239,6 +241,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
     motor?.pulse?.(strength, ms)?.catch(() => {});
   }
   let [isStill, isLimp] = [false, false];
+  let sinceHarvest = 0;
   function pull(hand: Hand) {
     if (isStill || isLimp) return;
     if (!chamber.isGoing() && !(aim(hand), isAimedAt(from, pointing)) && isTaken(hands.indexOf(hand), true)) return;
@@ -413,6 +416,23 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       sinceThunder = 0;
       sounds.play('thunder', 0.4, 1.2);
     }
+  }
+  /** Draws in the nearest cloud within reach, with the hand that is nearer to it, now and then. */
+  function harvest(seconds: number) {
+    sinceHarvest += seconds;
+    const reach = reaches();
+    if (!reach || sinceHarvest < HARVESTS || isStill || isLimp || pours.length >= 2 || bolts + pours.length + 1 > carries()) return;
+    const there = hands.filter(isThere);
+    if (!there.length) return;
+    sinceHarvest = HARVESTS * 0.7;
+    const eye = head.getWorldPosition(from).multiplyScalar(METRES_PER_UNIT);
+    const at = { x: eye.x, y: eye.y, z: eye.z };
+    const farOf = (cloud: Cloud) => Math.hypot(cloud.at.x - at.x, cloud.at.y - at.y, cloud.at.z - at.z);
+    const near = sky.clouds.filter((cloud) => cloud.state === 'here' && cloud.there > 0.9 && farOf(cloud) < reach).sort((p, q) => farOf(p) - farOf(q)).find((cloud) => canSee(at, cloud.at));
+    if (!near) return;
+    sinceHarvest = 0;
+    const handFar = (hand: Hand) => tipOf(hand, from).multiplyScalar(METRES_PER_UNIT).distanceTo(end.set(near.at.x, near.at.y, near.at.z));
+    absorb(there.reduce((best, hand) => (handFar(hand) < handFar(best) ? hand : best)), near);
   }
   function fire(hand: Hand) {
     if (sinceShot < BETWEEN_SHOTS) return;
@@ -597,7 +617,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       if (isBuzzing) sinceBuzz = 0;
       for (const pour of pours) {
         if (pour.cloud.state !== 'draining') {
-          giveBack(yields());
+          giveBack(1);
           continue;
         }
         if (isBuzzing) buzz(pour.hand, 0.5 + 0.5 * Math.random(), 110);
@@ -644,6 +664,7 @@ export function createStorm({ placeOne, placeNeeded, isClear, taken, isLost, can
       const isBusy = isLimp || !isStill && (passChamber(seconds) || leap.isBusy());
       const hasBoth = hands.length > 1 && hands.every(isThere);
       if (hasBoth) drawBolts(hands[0], hands[1], seconds);
+      harvest(seconds);
       const aimed = new Set<Cloud>();
       const power = powerNow();
       for (const hand of hands) {

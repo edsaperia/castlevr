@@ -118,7 +118,8 @@ const THUNDER = [14, 32] as const;
 const FINE: Pick<SkySettings, 'season' | 'weather'> = { season: 'autumn', weather: 'clear' };
 /** Where the best distance is kept, in this browser alone. */
 const BEST = 'castlevr best';
-/** What runes give: how many bolts one can hold, how many seconds pass until one comes back, and how many times as fast one walks. */
+/** What runes give: from how many metres off clouds pour in by themselves, how many bolts one can hold, how many seconds pass until one comes back, and how many times as fast one walks. */
+const HARVESTS = [0, 25, 50, 100];
 const CARRIES = [10, 20, 30, 40];
 const COMES_BACK = [0, 10, 6, 3];
 const QUICK = [1, 1.2, 1.45, 1.75];
@@ -248,7 +249,7 @@ export function createVrChurch(canvas: HTMLCanvasElement, library: MaterialLibra
     isClear: (at) => haunts.isClear(at), taken: (at) => haunts.take(at), isLost: (cloud) => haunts.isLost(cloud, head),
     canSee: (from, to) => world.canSee(from, to), strikes: (from, way) => world.strikes(from, way), glows, sounds, strike: hunt.strike, isAimedAt: hunt.isAimedAt,
     sentries, head: camera, tooFew: (wanted) => hoard.tell(wanted === 'sentry' ? `A sentry takes ${COSTS} bolts` : `A thunder jump takes ${LEAP_COSTS} bolts`, 'Draw more out of the clouds'),
-    carries: () => CARRIES[runesIn(2, 1)], yields: () => 1 + runesIn(2, 0),
+    carries: () => CARRIES[runesIn(2, 1)], reaches: () => (isPlaying() && !trip ? HARVESTS[runesIn(2, 0)] : 0),
     isTaken: (k, isDown) => (isDown ? ring.press(k) : ring.release(k)),
     // In the labyrinth there is a wall round everything, and nothing is made to be seen from above.
     mayLeap: () => isOnBridge && !trip && isPlaying(),
